@@ -156,15 +156,24 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
         onPointerDown={(event) => {
           if (event.button !== 0) return
           dragRef.current = { x: event.clientX, y: event.clientY, cx: centerX, cy: centerY, moved: false }
-          event.currentTarget.setPointerCapture(event.pointerId)
+          // 先不捕获指针：pointerdown 一旦 setPointerCapture，随后的 click 会被重定向到 <svg>，
+          // 城池 / 秘境节点就收不到点击。真正开始拖动时再捕获。
         }}
         onPointerMove={(event) => {
           const drag = dragRef.current
           if (!drag) return
+          // 在 SVG 外松开时收不到 pointerup，用按钮状态兜底清掉拖拽
+          if (event.buttons === 0) {
+            dragRef.current = null
+            return
+          }
           const dx = event.clientX - drag.x
           const dy = event.clientY - drag.y
-          if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true
-          if (!drag.moved) return
+          if (!drag.moved) {
+            if (Math.abs(dx) + Math.abs(dy) <= 4) return
+            drag.moved = true
+            event.currentTarget.setPointerCapture(event.pointerId)
+          }
           setCamera({
             cx: drag.cx - (dx * viewW) / Math.max(1, box.width),
             cy: drag.cy - (dy * viewH) / Math.max(1, box.height),

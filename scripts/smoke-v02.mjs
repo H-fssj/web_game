@@ -66,15 +66,42 @@ const check = (name, ok, detail) => {
   console.log((ok ? 'PASS' : 'FAIL') + ' · ' + name + (detail ? ' · ' + detail : ''))
 }
 
+/**
+ * 用 CDP 真实鼠标事件点击（不是 dispatchEvent 合成 click）：
+ * 合成 click 绕过指针捕获/命中测试，测不出「点了没反应」。
+ */
+async function realClick(x, y) {
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none' })
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 })
+  await wait(50)
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 })
+  await wait(400)
+}
+
+/** 取节点屏幕中心并真实点击；selector 形如 .city-node / .dungeon-node，match 为标题包含的文字 */
+async function clickMapNode(selector, options = {}) {
+  const target = await evaluate(`(() => {
+    const node = [...document.querySelectorAll(${JSON.stringify(selector)})].find((n) => {
+      const title = n.querySelector('title')?.textContent ?? ''
+      ${options.own ? "return title.includes('青玄宗')" : options.own === false ? "return !title.includes('青玄宗')" : `return title.includes(${JSON.stringify(options.title ?? '')})`}
+    })
+    if (!node) return null
+    const rect = node.getBoundingClientRect()
+    return {
+      name: (node.querySelector('title')?.textContent ?? '').split(' · ')[0],
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+      hit: !!document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)?.closest?.(${JSON.stringify(selector)}),
+    }
+  })()`)
+  if (!target) return null
+  await realClick(target.x, target.y)
+  return target
+}
+
 /** 点击己方城池节点：v0.2 起不再经过右栏「进入城池」，点击即打开城池面板 */
 async function openOwnCitySheet() {
-  await evaluate(
-    `(() => {
-      const node = [...document.querySelectorAll('.city-node')].find((n) => n.querySelector('title')?.textContent.includes('青玄宗'))
-      node?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    })()`,
-  )
-  await wait(400)
+  await clickMapNode('.city-node', { own: true })
 }
 
 await send('Runtime.enable')
@@ -176,13 +203,8 @@ await evaluate("document.querySelector('.sheet.city .sheet-head .close')?.click(
 await wait(200)
 
 // ---- 秘境 ----
-const dungeonClicked = await evaluate(`(() => {
-  const node = [...document.querySelectorAll('.dungeon-node')].find((n) => n.querySelector('title')?.textContent?.includes('落星涧'))
-  if (!node) return false
-  node.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-  return true
-})()`)
-await wait(400)
+const dungeonTarget = await clickMapNode('.dungeon-node', { title: '落星涧' })
+const dungeonClicked = !!dungeonTarget && dungeonTarget.hit
 check('点击地图秘境可打开秘境界面', dungeonClicked && (await evaluate("!!document.querySelector('.sheet.dungeon')")))
 await evaluate("document.querySelector('.sheet.dungeon .unit-pick input')?.click()")
 await wait(250)
@@ -221,13 +243,7 @@ await shot('v02-character.png')
 // ---- 点击非己方城池：敌情面板 + 出征 ----
 await evaluate("document.querySelector('.sheet.character .sheet-head .close')?.click()")
 await wait(200)
-await evaluate(
-  `(() => {
-    const node = [...document.querySelectorAll('.city-node')].find((n) => !n.querySelector('title')?.textContent.includes('青玄宗'))
-    node?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-  })()`,
-)
-await wait(400)
+const enemyTarget = await clickMapNode('.city-node', { own: false })
 const enemyPanel = await evaluate(`(() => {
   const right = document.querySelector('.right')
   const text = right?.innerText ?? ''
@@ -242,7 +258,14 @@ const enemyPanel = await evaluate(`(() => {
 })()`)
 check(
   '点击非己方城池显示敌情与出征',
-  !enemyPanel.sheet && enemyPanel.head.length > 0 && enemyPanel.route && enemyPanel.visible && enemyPanel.bars === 0 && enemyPanel.attack,
+  !!enemyTarget &&
+    enemyTarget.hit &&
+    !enemyPanel.sheet &&
+    enemyPanel.head === enemyTarget.name &&
+    enemyPanel.route &&
+    enemyPanel.visible &&
+    enemyPanel.bars === 0 &&
+    enemyPanel.attack,
   enemyPanel.head + ' · 内政信息隐藏',
 )
 const enemyAttackOpened = await evaluate(`(() => {

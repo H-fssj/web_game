@@ -500,6 +500,11 @@
 .legion-node {
   pointer-events: none;
 }
+/* 河流与道路只做装饰：让点击穿透到地图底板，空白处点击才能取消选中 */
+.map-river,
+.map-roads {
+  pointer-events: none;
+}
 
 /* ---------- 地图交互 ---------- */
 .hexmap-host svg {
