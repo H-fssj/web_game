@@ -340,6 +340,7 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
             if (!p) return null
             const color = factionColor(game, city.owner)
             const selected = city.id === selectedCityId
+            const ownCity = city.owner === game.playerId
             const labelWidth = Math.max(30, city.name.length * 13 + 14)
             const labelY = p.y + markerR + labelH * 0.55
             return (
@@ -352,7 +353,14 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
                 }}
               >
                 <title>
-                  {city.name + ' · ' + city.level + ' 级 · ' + factionName(game, city.owner) + ' · 人口 ' + Math.round(city.population)}
+                  {city.name +
+                    ' · ' +
+                    city.level +
+                    ' 级 · ' +
+                    factionName(game, city.owner) +
+                    ' · 人口 ' +
+                    Math.round(city.population) +
+                    (ownCity ? ' · 点击进入城池' : ' · 点击查看敌情')}
                 </title>
                 {selected ? (
                   <>

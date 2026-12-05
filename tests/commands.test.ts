@@ -3,6 +3,8 @@ import { newGame, seedNextRoll } from './helpers'
 import { applyCommand } from '@/core/commands'
 import { createCharacter } from '@/core/state'
 import { stageExpNeed } from '@/core/data/realms'
+import { nearestOwnCity } from '@/core/selectors'
+import { hexDistance } from '@/core/hex'
 
 describe('命令层', () => {
   it('灵石不足时建造失败，且状态不变', () => {
@@ -84,5 +86,18 @@ describe('命令层', () => {
     expect(result.ok).toBe(true)
     expect(result.state.turn).toBe(2)
     expect(result.state).not.toBe(state)
+  })
+
+  it('敌城出征默认从最近的己方城池发兵', () => {
+    const state = newGame(108)
+    const enemy = Object.values(state.cities).find((city) => city.owner && city.owner !== state.playerId)
+    expect(enemy).toBeTruthy()
+    const nearest = nearestOwnCity(state, enemy!)
+    expect(nearest).not.toBeNull()
+    expect(nearest!.city.owner).toBe(state.playerId)
+    expect(nearest!.city.id).not.toBe(enemy!.id)
+    const ownCities = Object.values(state.cities).filter((city) => city.owner === state.playerId)
+    const minDistance = Math.min(...ownCities.map((city) => hexDistance(city.hex, enemy!.hex)))
+    expect(nearest!.distance).toBe(minDistance)
   })
 })

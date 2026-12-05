@@ -2,14 +2,15 @@
 import { useState } from 'react'
 import { useGameStore } from '../../store/gameStore'
 import type { BuildingKey, City, GameState, OfficialRole } from '../../core/types'
-import { buildOption, charPower, cityDefensePower, cityEconomy, cityUpgradeOption, officialCandidates, usedSlots } from '../../core/selectors'
+import { buildOption, cityDefensePower, cityEconomy, cityUpgradeOption, officialCandidates, usedSlots } from '../../core/selectors'
 import { BUILDINGS, BUILDING_KEYS, buildingMaxLevel } from '../../core/data/buildings'
 import { CITY_LEVELS } from '../../core/data/cityLevels'
 import { realmLabel } from '../../core/data/realms'
 import { COMPREHENSIONS, ROOTS } from '../../core/data/attributes'
 import { charactersInCity } from '../../core/state'
 import { fmtInt, fmtSigned } from '../../core/format'
-import { Bar, Empty, Tag, UnitLine } from '../components/Basics'
+import { Bar, Empty, Tag } from '../components/Basics'
+import { CharacterRoster, rosterRowsOf } from '../components/Roster'
 import { Btn, Sheet } from '../components/Controls'
 import { CityArt } from '../illustrations'
 
@@ -385,18 +386,16 @@ export function CityScreen({ cityId }: { cityId: string }) {
 
           <h3 className="sub" style={{ marginTop: 16 }}>
             驻军
-            <small>战力 {fmtInt(defense)}</small>
+            <small>
+              {garrison.length} 人 · 战力 {fmtInt(defense)}
+            </small>
           </h3>
-          {garrison.length === 0 ? <Empty>无修士驻守</Empty> : null}
-          {garrison.map((character) => (
-            <UnitLine
-              key={character.id}
-              name={character.name}
-              realm={realmLabel(character.realm, character.stage)}
-              power={fmtInt(charPower(game, character))}
-              onClick={() => openModal({ kind: 'character', charId: character.id })}
-            />
-          ))}
+          <CharacterRoster
+            key={city.id}
+            rows={rosterRowsOf(game, garrison)}
+            onPick={(charId) => openModal({ kind: 'character', charId })}
+            empty="无修士驻守"
+          />
 
           <h3 className="sub" style={{ marginTop: 16 }}>
             待入门的弟子

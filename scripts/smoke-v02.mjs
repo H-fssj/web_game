@@ -66,6 +66,17 @@ const check = (name, ok, detail) => {
   console.log((ok ? 'PASS' : 'FAIL') + ' · ' + name + (detail ? ' · ' + detail : ''))
 }
 
+/** 点击己方城池节点：v0.2 起不再经过右栏「进入城池」，点击即打开城池面板 */
+async function openOwnCitySheet() {
+  await evaluate(
+    `(() => {
+      const node = [...document.querySelectorAll('.city-node')].find((n) => n.querySelector('title')?.textContent.includes('青玄宗'))
+      node?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })()`,
+  )
+  await wait(400)
+}
+
 await send('Runtime.enable')
 await send('Page.enable')
 await evaluate('localStorage.clear()')
@@ -103,10 +114,8 @@ const toast = await evaluate("document.querySelector('.toast')?.textContent ?? '
 check('一键突破返回突破结果', toast.includes('：') || toast.includes('突破'), toast)
 
 // ---- 城池面板 + 扩建 ----
-await evaluate("document.querySelector('.city-node')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))")
-await wait(250)
-await evaluate("[...document.querySelectorAll('.btn')].find((b) => b.textContent.includes('进入城池'))?.click()")
-await wait(350)
+await openOwnCitySheet()
+check('点击己方城池直接进入城池面板', await evaluate("!!document.querySelector('.sheet.city')"))
 check(
   '城池面板出现扩建区块',
   await evaluate("document.querySelector('.sheet.city')?.innerText.includes('城池扩建') === true"),
@@ -136,10 +145,7 @@ for (let i = 0; i < 3; i++) {
   await evaluate("document.querySelector('.btn-turn')?.click()")
   await wait(320)
 }
-await evaluate("document.querySelector('.city-node')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))")
-await wait(250)
-await evaluate("[...document.querySelectorAll('.btn')].find((b) => b.textContent.includes('进入城池'))?.click()")
-await wait(350)
+await openOwnCitySheet()
 const craftOpened = await evaluate(`(() => {
   const btn = [...document.querySelectorAll('.btn')].find((b) => b.textContent.includes('丹房 · 炼丹'))
   if (!btn || btn.disabled) return false
@@ -199,10 +205,7 @@ await evaluate("document.querySelector('.sheet.dungeon .bigbtn.ghost')?.click()"
 await wait(250)
 
 // ---- 修士档案：法宝与丹药 ----
-await evaluate("document.querySelector('.city-node')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))")
-await wait(250)
-await evaluate("[...document.querySelectorAll('.btn')].find((b) => b.textContent.includes('进入城池'))?.click()")
-await wait(350)
+await openOwnCitySheet()
 await evaluate("document.querySelector('.sheet.city .unitline.clickable')?.click()")
 await wait(400)
 check(
@@ -214,6 +217,138 @@ check(
   (await evaluate("document.querySelectorAll('.sheet.character .gear-slot').length")) === 3,
 )
 await shot('v02-character.png')
+
+// ---- 点击非己方城池：敌情面板 + 出征 ----
+await evaluate("document.querySelector('.sheet.character .sheet-head .close')?.click()")
+await wait(200)
+await evaluate(
+  `(() => {
+    const node = [...document.querySelectorAll('.city-node')].find((n) => !n.querySelector('title')?.textContent.includes('青玄宗'))
+    node?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })()`,
+)
+await wait(400)
+const enemyPanel = await evaluate(`(() => {
+  const right = document.querySelector('.right')
+  const text = right?.innerText ?? ''
+  return {
+    sheet: !!document.querySelector('.sheet.city'),
+    head: right?.querySelector('.cityhead .big')?.textContent ?? '',
+    route: text.includes('进军路线'),
+    visible: text.includes('可见建筑'),
+    bars: right?.querySelectorAll('.bar').length ?? -1,
+    attack: [...(right?.querySelectorAll('.btn') ?? [])].some((b) => b.textContent.trim() === '出征'),
+  }
+})()`)
+check(
+  '点击非己方城池显示敌情与出征',
+  !enemyPanel.sheet && enemyPanel.head.length > 0 && enemyPanel.route && enemyPanel.visible && enemyPanel.bars === 0 && enemyPanel.attack,
+  enemyPanel.head + ' · 内政信息隐藏',
+)
+const enemyAttackOpened = await evaluate(`(() => {
+  const btn = [...document.querySelectorAll('.right .btn')].find((b) => b.textContent.trim() === '出征')
+  if (!btn || btn.disabled) return false
+  btn.click()
+  return true
+})()`)
+await wait(450)
+const targetPicked = await evaluate("document.querySelector('.sheet.attack .target-row.on .nm')?.textContent ?? ''")
+check(
+  '敌城出征预选目标城',
+  enemyAttackOpened && targetPicked === enemyPanel.head,
+  enemyPanel.head + ' → ' + targetPicked,
+)
+await evaluate("document.querySelector('.sheet.attack .sheet-head .close')?.click()")
+await wait(250)
+
+// ---- 驻军名册：定长滚动 + 搜索 + 排序 ----
+const rosterSeeded = await evaluate(`(() => {
+  const key = 'jiuxianjie.autosave.v1'
+  const raw = JSON.parse(localStorage.getItem(key))
+  const state = raw.state
+  const base = Object.values(state.characters).find((c) => c.factionId === state.playerId && c.location.kind === 'city')
+  if (!base) return 0
+  const names = ['云舟', '沈璧', '苏衍', '顾清', '白珩', '林晚', '江照', '陆青', '谢临', '温故']
+  names.forEach((name, index) => {
+    const clone = JSON.parse(JSON.stringify(base))
+    clone.id = 'c_seed_' + index
+    clone.name = name
+    clone.realm = 1 + (index % 6)
+    clone.stage = index % 3
+    clone.exp = 0
+    clone.injuredUntilTurn = 0
+    clone.equipment = {}
+    clone.buffs = []
+    clone.traits = []
+    state.characters[clone.id] = clone
+  })
+  localStorage.setItem(key, JSON.stringify(raw))
+  return names.length
+})()`)
+await evaluate('location.reload()')
+await wait(1600)
+await openOwnCitySheet()
+const roster = await evaluate(`(() => {
+  const list = document.querySelector('.sheet.city .roster-list')
+  const rows = [...document.querySelectorAll('.sheet.city .roster-list .unitline')]
+  const powerOf = (row) => Number((row.querySelector('.pw')?.textContent ?? '0').replace(/,/g, ''))
+  return {
+    tools: !!document.querySelector('.sheet.city .roster-tools'),
+    rows: rows.length,
+    bounded: list ? list.clientHeight <= 200 && list.scrollHeight > list.clientHeight : false,
+    sorted: rows.length > 1 ? powerOf(rows[0]) >= powerOf(rows[rows.length - 1]) : false,
+  }
+})()`)
+check(
+  '驻军名册定长滚动并按战力排序',
+  rosterSeeded > 0 && roster.tools && roster.rows >= 10 && roster.bounded && roster.sorted,
+  JSON.stringify(roster),
+)
+const searchTyped = await evaluate(`(() => {
+  const input = document.querySelector('.sheet.city .roster-search')
+  if (!input) return false
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+  setter.call(input, '云舟')
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  return true
+})()`)
+await wait(300)
+const hits = await evaluate(`(() => {
+  const rows = [...document.querySelectorAll('.sheet.city .roster-list .unitline')]
+  return { count: rows.length, name: rows[0]?.querySelector('.nm')?.textContent ?? '' }
+})()`)
+check('驻军名册可按姓名搜索', searchTyped && hits.count === 1 && hits.name === '云舟', JSON.stringify(hits))
+await evaluate("document.querySelector('.sheet.city .sheet-head .close')?.click()")
+await wait(250)
+
+// ---- 底栏纪事：长文本换行，不横向溢出 ----
+const logSeeded = await evaluate(`(() => {
+  const key = 'jiuxianjie.autosave.v1'
+  const raw = JSON.parse(localStorage.getItem(key))
+  const state = raw.state
+  const base = state.log.length ? state.log[state.log.length - 1].id : 0
+  const names = Array.from({ length: 8 }, () => '宁真 东方真 叶舟 云玄 沈墨 白遥 慕容素 上官微').join(' ')
+  state.log.push({ id: base + 1, turn: state.turn, year: state.turn, kind: 'war', text: '万兽谷 白青石镇 发兵 ' + names })
+  localStorage.setItem(key, JSON.stringify(raw))
+  return true
+})()`)
+await evaluate('location.reload()')
+await wait(1400)
+const footer = await evaluate(`(() => {
+  const bar = document.querySelector('.bottombar')
+  const rows = [...document.querySelectorAll('.log > div')]
+  return {
+    wrapped: rows.some((row) => row.getBoundingClientRect().height > 24),
+    noOverflowX: bar.scrollWidth <= bar.clientWidth + 1,
+    barHeight: Math.round(bar.getBoundingClientRect().height),
+    rowCount: rows.length,
+  }
+})()`)
+check(
+  '底栏长纪事自动换行且不横向溢出',
+  logSeeded && footer.wrapped && footer.noOverflowX && footer.barHeight <= 100,
+  JSON.stringify(footer),
+)
 
 check('运行期间无未捕获异常', exceptions.length === 0, exceptions.slice(0, 2).join(' | '))
 

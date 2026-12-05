@@ -482,6 +482,20 @@ export function cityDefensePower(state: GameState, city: City): number {
   return Math.round(power * economy.defense * (1 + economy.defensePct))
 }
 
+/**
+ * 距目标城池最近的己方城池。
+ * 用于「点敌城 → 出征」：默认从最近的本方城池发兵，减少一次选择。
+ */
+export function nearestOwnCity(state: GameState, target: City): { city: City; distance: number } | null {
+  let best: { city: City; distance: number } | null = null
+  for (const city of Object.values(state.cities)) {
+    if (city.owner !== state.playerId || city.id === target.id) continue
+    const distance = hexDistance(city.hex, target.hex)
+    if (!best || distance < best.distance) best = { city, distance }
+  }
+  return best
+}
+
 /* ------------------------------------------------------------------ */
 /* 势力与胜利                                                          */
 /* ------------------------------------------------------------------ */

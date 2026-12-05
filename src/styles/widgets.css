@@ -368,6 +368,60 @@
   text-align: right;
 }
 
+/* ---------- 弟子名册（驻军） ---------- */
+.roster-tools {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.roster-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11px;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  outline: none;
+}
+.roster-search::placeholder {
+  color: rgba(139, 148, 140, 0.7);
+}
+.roster-search::-webkit-search-cancel-button {
+  filter: invert(0.65);
+  cursor: pointer;
+}
+.roster-search:focus {
+  border-color: rgba(201, 169, 97, 0.45);
+  background: rgba(201, 169, 97, 0.04);
+}
+.roster-sort {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+.roster-list {
+  padding-right: 2px;
+}
+.roster-list.more {
+  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 16px), transparent 100%);
+  mask-image: linear-gradient(180deg, #000 calc(100% - 16px), transparent 100%);
+}
+.roster-list .unitline {
+  padding: 6px 0;
+}
+.roster-count {
+  padding-top: 4px;
+  font-family: var(--font-num);
+  font-size: 10px;
+  color: var(--muted);
+}
+
 .official {
   display: flex;
   align-items: center;

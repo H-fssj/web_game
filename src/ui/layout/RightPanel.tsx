@@ -10,14 +10,17 @@ import {
   cultivationPreview,
   factionColor,
   factionName,
+  nearestOwnCity,
 } from '../../core/selectors'
+import { travelTurns } from '../../core/sim/movement'
 import { realmLabel } from '../../core/data/realms'
 import { COMPREHENSIONS, ROOTS, TRAITS } from '../../core/data/attributes'
 import { BUILDINGS } from '../../core/data/buildings'
 import { CITY_LEVELS } from '../../core/data/cityLevels'
 import { charactersInCity } from '../../core/state'
 import { fmtInt, fmtPct, fmtSigned } from '../../core/format'
-import { Bar, Empty, KV, Section, StatCell, Tag, UnitLine } from '../components/Basics'
+import { Bar, Empty, KV, Section, StatCell, Tag } from '../components/Basics'
+import { CharacterRoster, rosterRowsOf } from '../components/Roster'
 import { Btn, TabBar } from '../components/Controls'
 
 const TABS: Array<{ key: RightTab; label: string }> = [
@@ -33,7 +36,7 @@ function roleName(role: 'mayor' | 'general' | 'sheriff'): string {
   return '治安官'
 }
 
-function CityTab({ game, city }: { game: GameState; city: City }) {
+function OwnCityTab({ game, city }: { game: GameState; city: City }) {
   const openModal = useGameStore((state) => state.openModal)
   const selectCharacter = useGameStore((state) => state.selectCharacter)
   const isOwn = city.owner === game.playerId
@@ -82,18 +85,13 @@ function CityTab({ game, city }: { game: GameState; city: City }) {
         ))}
       </Section>
 
-      <Section title="驻军" note={'战力 ' + fmtInt(defense)}>
-        {garrison.length === 0 ? <Empty>城中无修士驻守</Empty> : null}
-        {garrison.map((character) => (
-          <UnitLine
-            key={character.id}
-            name={character.name}
-            realm={realmLabel(character.realm, character.stage)}
-            power={fmtInt(charPower(game, character))}
-            badge={character.name.slice(0, 1)}
-            onClick={() => selectCharacter(character.id)}
-          />
-        ))}
+      <Section title="驻军" note={garrison.length + ' 人 · 战力 ' + fmtInt(defense)}>
+        <CharacterRoster
+          key={city.id}
+          rows={rosterRowsOf(game, garrison)}
+          onPick={selectCharacter}
+          empty="城中无修士驻守"
+        />
         <div className="tags" style={{ marginTop: 10 }}>
           {built.map(([key, value]) => (
             <Tag key={key} tone={BUILDINGS[key]?.category === 'military' || BUILDINGS[key]?.category === 'mystic' ? 'gold' : undefined}>
@@ -120,6 +118,101 @@ function CityTab({ game, city }: { game: GameState; city: City }) {
         </Btn>
       </div>
     </>
+  )
+}
+
+/**
+ * 非己方城池：只给「看得到」的公开情报（规模、城防、守军、可见建筑），
+ * 内政细节留白，主动作是发起出征。
+ */
+function EnemyCityTab({ game, city }: { game: GameState; city: City }) {
+  const openModal = useGameStore((state) => state.openModal)
+  const level = CITY_LEVELS[city.level]
+  const economy = cityEconomy(game, city)
+  const defense = cityDefensePower(game, city)
+  const garrison = charactersInCity(game, city.id)
+  const garrisonPower = garrison.reduce((sum, character) => sum + charPower(game, character), 0)
+  const built = Object.entries(city.buildings).filter(([, value]) => !!value && value > 0)
+  const nearby = nearestOwnCity(game, city)
+  const eta = nearby ? travelTurns(game, nearby.city.id, city.id) : 0
+
+  return (
+    <>
+      <div className="cityhead">
+        <span className="big">{city.name}</span>
+        <span className="lv">{level.name}</span>
+        <span className="own" style={{ color: factionColor(game, city.owner) }}>
+          {factionName(game, city.owner)}
+        </span>
+      </div>
+
+      <div className="citygrid">
+        <StatCell k="人口" v={fmtInt(city.population)} d={fmtPct(city.population / economy.popCap) + ' 上限'} />
+        <StatCell k="城防" v={fmtInt(defense)} d={'系数 ' + economy.defense.toFixed(1)} />
+        <StatCell k="守军修士" v={garrison.length + ' 名'} d={'战力 ' + fmtInt(garrisonPower)} />
+        <StatCell k="凡兵" v={fmtInt(city.garrison.militia)} d="守备" />
+      </div>
+
+      <Section title="进军路线" note={nearby ? '可出征' : '无可出征城池'}>
+        {nearby ? (
+          <>
+            <KV k="出发城池" v={nearby.city.name} />
+            <KV k="距离" v={nearby.distance + ' 格'} />
+            <KV k="预计抵达" v={eta + ' 回合'} tone="gold" />
+            <div className="tags" style={{ marginTop: 8 }}>
+              <Tag>{city.specialty}</Tag>
+              <Tag tone="gold">{level.slots} 槽位</Tag>
+              {city.isCapital ? <Tag tone="gold">宗门山门</Tag> : null}
+              {city.owner ? <Tag tone="red">敌对势力</Tag> : <Tag>无主城池</Tag>}
+            </div>
+          </>
+        ) : (
+          <Empty>本宗已无城池可以发兵</Empty>
+        )}
+      </Section>
+
+      <Section title="可见建筑" note={built.length + ' / ' + level.slots}>
+        <div className="tags" style={{ marginTop: 0 }}>
+          {built.map(([key, value]) => (
+            <Tag
+              key={key}
+              tone={BUILDINGS[key]?.category === 'military' || BUILDINGS[key]?.category === 'mystic' ? 'gold' : undefined}
+            >
+              {(BUILDINGS[key]?.name ?? key) + ' Lv' + value}
+            </Tag>
+          ))}
+          {built.length === 0 ? <Tag tone="dim">未见建筑</Tag> : null}
+        </div>
+      </Section>
+
+      <Section title={city.owner ? '内政' : '城池状况'} note={city.owner ? '细作未探明' : '无主'}>
+        <div style={{ fontSize: 11, lineHeight: 1.8, color: 'var(--muted)' }}>
+          {city.owner
+            ? '忠诚、税率、产出与官职需破城后才能查看。攻打前建议先看「出征」面板里的守军战力与胜算。'
+            : '无主城池由地方势力把守，没有成建制内政；攻下后即可收归本宗。'}
+        </div>
+      </Section>
+
+      <div className="btnrow">
+        <Btn
+          tone="gold"
+          disabled={!nearby}
+          title={nearby ? '从「' + nearby.city.name + '」发兵攻打' + city.name : '本宗已无城池可以发兵'}
+          onClick={() => nearby && openModal({ kind: 'attack', fromCityId: nearby.city.id, toCityId: city.id })}
+        >
+          出征
+        </Btn>
+      </div>
+    </>
+  )
+}
+
+/** 城池页：己方走内政面板，非己方走敌情面板 */
+function CityTab({ game, city }: { game: GameState; city: City }) {
+  return city.owner === game.playerId ? (
+    <OwnCityTab game={game} city={city} />
+  ) : (
+    <EnemyCityTab game={game} city={city} />
   )
 }
 

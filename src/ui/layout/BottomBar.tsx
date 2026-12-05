@@ -1,4 +1,5 @@
 /** 底栏：最近纪事、回合信息、结束回合 */
+import { useEffect, useRef, useState } from 'react'
 import { useGameStore } from '../../store/gameStore'
 
 export function BottomBar() {
@@ -6,12 +7,28 @@ export function BottomBar() {
   const dispatch = useGameStore((state) => state.dispatch)
   const recent = game.log.slice(-3)
   const ended = game.status !== 'playing'
+  const lastId = recent.length > 0 ? recent[recent.length - 1].id : 0
+  const logRef = useRef<HTMLDivElement>(null)
+  const [clipped, setClipped] = useState(false)
+
+  // 长纪事换行后可能超出可视高度：滚动到底（最新一条在下方），并标出上方还有内容
+  useEffect(() => {
+    const node = logRef.current
+    if (!node) return
+    const sync = () => {
+      node.scrollTop = node.scrollHeight
+      setClipped(node.scrollHeight - node.clientHeight > 2)
+    }
+    sync()
+    window.addEventListener('resize', sync)
+    return () => window.removeEventListener('resize', sync)
+  }, [lastId, recent.length])
 
   return (
     <footer className="bottombar">
-      <div className="log">
+      <div className={'log' + (clipped ? ' clipped' : '')} ref={logRef}>
         {recent.map((entry) => (
-          <div key={entry.id} className={'kind-' + entry.kind}>
+          <div key={entry.id} className={'kind-' + entry.kind} title={entry.text}>
             <b>{entry.year}年</b>
             {entry.text}
           </div>

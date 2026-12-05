@@ -14,6 +14,17 @@ export function MapPane() {
   const selected = ui.selectedCityId ? game.cities[ui.selectedCityId] : null
   const season = SEASONS[(game.turn - 1) % 4]
 
+  /** 己方城池直接进入城池面板；非己方只选中，右栏给敌情与出征入口 */
+  const handleSelectCity = (cityId: string | null) => {
+    if (!cityId) {
+      selectCity(null)
+      return
+    }
+    selectCity(cityId)
+    const city = game.cities[cityId]
+    if (city && city.owner === game.playerId) openModal({ kind: 'city', cityId: city.id })
+  }
+
   return (
     <section className="mapwrap">
       <div className="maphead">
@@ -27,7 +38,7 @@ export function MapPane() {
       <HexMap
         game={game}
         selectedCityId={ui.selectedCityId}
-        onSelectCity={selectCity}
+        onSelectCity={handleSelectCity}
         onSelectDungeon={(dungeonId) =>
           openModal({ kind: 'dungeon', cityId: ui.selectedCityId ?? undefined, dungeonId })
         }

@@ -64,20 +64,56 @@ await wait(500)
 const turnAfter = await evaluate("document.querySelector('.turninfo')?.textContent ?? ''")
 check('结束回合推进一年', turnAfter.includes('回合') && turnAfter !== turnBefore, turnBefore.trim() + ' → ' + turnAfter.trim())
 
-await evaluate("document.querySelector('.city-node')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))")
-await wait(300)
-const cityHead = await evaluate("document.querySelector('.right .cityhead .big')?.textContent ?? ''")
-check('点击城池后右栏显示城池', cityHead.length > 0, cityHead)
-
+// 己方城池：点击节点直接进入城池面板
 await evaluate(
-  "[...document.querySelectorAll('.btn')].find((b) => b.textContent.includes('进入城池'))?.click()",
+  `(() => {
+    const node = [...document.querySelectorAll('.city-node')].find((n) => n.querySelector('title')?.textContent.includes('青玄宗'))
+    node?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })()`,
 )
 await wait(400)
+const cityHead = await evaluate("document.querySelector('.right .cityhead .big')?.textContent ?? ''")
+check('点击己方城池后右栏显示城池', cityHead.length > 0, cityHead)
 const sheetTitle = await evaluate("document.querySelector('.sheet.city .sheet-head .tt')?.textContent ?? ''")
-check('打开城池面板', sheetTitle.length > 0, sheetTitle)
+check('点击己方城池直接进入城池面板', sheetTitle.length > 0 && sheetTitle === cityHead, sheetTitle)
 
 const buildings = await evaluate("document.querySelectorAll('.sheet.city .bld').length")
 check('城池面板渲染建筑', buildings > 0, buildings + ' 个')
+
+await evaluate("document.querySelector('.sheet.city .sheet-head .close')?.click()")
+await wait(250)
+
+// 非己方城池：右栏敌情 + 出征，不打开城池面板
+await evaluate(
+  `(() => {
+    const node = [...document.querySelectorAll('.city-node')].find((n) => !n.querySelector('title')?.textContent.includes('青玄宗'))
+    node?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })()`,
+)
+await wait(400)
+const intel = await evaluate(`(() => {
+  const right = document.querySelector('.right')
+  const text = right?.innerText ?? ''
+  return {
+    sheet: !!document.querySelector('.sheet.city'),
+    head: right?.querySelector('.cityhead .big')?.textContent ?? '',
+    route: text.includes('进军路线'),
+    attack: [...(right?.querySelectorAll('.btn') ?? [])].some((b) => b.textContent.trim() === '出征'),
+  }
+})()`)
+check('点击非己方城池显示敌情与出征', !intel.sheet && intel.head.length > 0 && intel.route && intel.attack, intel.head)
+
+const attackOpened = await evaluate(`(() => {
+  const btn = [...document.querySelectorAll('.right .btn')].find((b) => b.textContent.trim() === '出征')
+  if (!btn || btn.disabled) return false
+  btn.click()
+  return true
+})()`)
+await wait(450)
+const picked = await evaluate("document.querySelector('.sheet.attack .target-row.on .nm')?.textContent ?? ''")
+check('敌城出征预选目标城', attackOpened && picked === intel.head, intel.head + ' → ' + picked)
+await evaluate("document.querySelector('.sheet.attack .sheet-head .close')?.click()")
+await wait(250)
 
 const shot = await send('Page.captureScreenshot', { format: 'png' })
 writeFileSync('screenshots/smoke.png', Buffer.from(shot.result.data, 'base64'))
