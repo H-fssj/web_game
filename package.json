@@ -1,0 +1,31 @@
+{
+  "name": "jiuxianjie",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "九仙劫 —— 浏览器端单机修仙 4X（回合制大战略）",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "balance": "vitest run tests/balance.test.ts --reporter=verbose",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "dependencies": {
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "zod": "3.25.76",
+    "zustand": "5.0.5"
+  },
+  "devDependencies": {
+    "@types/react": "19.1.8",
+    "@types/react-dom": "19.1.6",
+    "@vitejs/plugin-react": "4.4.1",
+    "typescript": "5.8.3",
+    "vite": "6.3.5",
+    "vitest": "3.1.4"
+  }
+}

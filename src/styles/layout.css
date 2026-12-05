@@ -1,0 +1,514 @@
+/* ==========================================================================
+   应用骨架：顶栏 66 / 主体自适应 / 底栏 58
+   ========================================================================== */
+.app {
+  position: relative;
+  display: grid;
+  grid-template-rows: 66px minmax(0, 1fr) 58px;
+  height: 100dvh;
+  min-height: 600px;
+  overflow: hidden;
+}
+
+.stage {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(1100px 560px at 46% -8%, #1a2a22 0%, #0c1410 42%, #050806 100%),
+    radial-gradient(700px 500px at 92% 108%, #14201a 0%, transparent 60%);
+}
+
+.grain {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>");
+}
+
+.mist {
+  position: fixed;
+  z-index: 0;
+  border-radius: 50%;
+  filter: blur(60px);
+  pointer-events: none;
+  opacity: 0.5;
+}
+.mist.m1 {
+  width: 700px;
+  height: 260px;
+  left: -120px;
+  top: 120px;
+  background: radial-gradient(closest-side, rgba(84, 140, 115, 0.25), transparent);
+}
+.mist.m2 {
+  width: 800px;
+  height: 300px;
+  right: -160px;
+  bottom: -40px;
+  background: radial-gradient(closest-side, rgba(70, 120, 110, 0.22), transparent);
+}
+
+/* ---------- 顶栏 ---------- */
+.topbar {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 20px;
+  background: linear-gradient(180deg, rgba(6, 11, 9, 0.99) 0%, rgba(8, 14, 11, 0.92) 70%, rgba(8, 14, 11, 0.55) 100%);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03), 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+.seal {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #a03c28, #7d2b1c);
+  border: 1px solid #d0715a;
+  color: #f4e7d2;
+  font-family: var(--font-title);
+  font-size: 21px;
+  box-shadow: 0 0 14px rgba(181, 68, 46, 0.35);
+}
+
+.faction {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 14px;
+  border-right: 1px solid var(--line-soft);
+}
+.faction b {
+  font-family: var(--font-title);
+  font-size: 19px;
+  letter-spacing: 3px;
+  color: var(--gold-hi);
+  font-weight: 400;
+  white-space: nowrap;
+}
+.faction span {
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 1px;
+}
+
+.res {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  background: rgba(255, 255, 255, 0.022);
+  border: 1px solid rgba(255, 255, 255, 0.055);
+  border-radius: var(--radius);
+  white-space: nowrap;
+}
+.chip .ic {
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg);
+  background: var(--jade);
+  box-shadow: 0 0 8px rgba(111, 211, 168, 0.6);
+}
+.chip .ic.gold {
+  background: var(--gold);
+  box-shadow: 0 0 8px rgba(201, 169, 97, 0.6);
+}
+.chip .ic.blue {
+  background: #5f9ec4;
+  box-shadow: 0 0 8px rgba(95, 158, 196, 0.6);
+}
+.chip .ic.red {
+  background: var(--cinnabar);
+  box-shadow: 0 0 8px rgba(181, 68, 46, 0.6);
+}
+.chip .k {
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 1px;
+}
+.chip b {
+  font-family: var(--font-num);
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--text);
+}
+.chip em {
+  font-family: var(--font-num);
+  font-style: normal;
+  font-size: 10px;
+  color: var(--jade);
+}
+.chip em.down {
+  color: var(--danger);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.victory {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.vtag {
+  font-size: 11px;
+  color: var(--muted);
+  padding: 4px 9px;
+  border: 1px solid var(--line-soft);
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+.vtag b {
+  color: var(--gold);
+  font-family: var(--font-num);
+  font-weight: 400;
+}
+.vtag.locked {
+  opacity: 0.5;
+}
+.vtag.locked b {
+  color: var(--muted);
+}
+
+.icon-btn {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--muted);
+  font-size: 15px;
+}
+.icon-btn:hover {
+  color: var(--gold);
+  border-color: rgba(201, 169, 97, 0.4);
+}
+
+/* ---------- 主体 ---------- */
+.main {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  gap: 10px;
+  padding: 10px;
+  min-height: 0;
+}
+
+.panel {
+  position: relative;
+  background: linear-gradient(180deg, var(--panel-a), var(--panel-b));
+  border: 1px solid var(--line);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035), var(--shadow-panel);
+}
+.panel::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 1px solid rgba(201, 169, 97, 0.05);
+  pointer-events: none;
+}
+
+.left {
+  width: 250px;
+  flex: 0 0 250px;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.right {
+  width: 366px;
+  flex: 0 0 366px;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* ---------- 地图容器 ---------- */
+.mapwrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 1px solid var(--line);
+  overflow: hidden;
+  background: radial-gradient(800px 500px at 50% 40%, #101a15, #070c09 80%);
+  box-shadow: inset 0 0 120px rgba(0, 0, 0, 0.8);
+}
+.maphead {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 44px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 16px;
+  background: linear-gradient(180deg, rgba(5, 9, 7, 0.92), rgba(5, 9, 7, 0));
+  pointer-events: none;
+}
+.maphead .name {
+  font-family: var(--font-title);
+  font-size: 17px;
+  color: var(--gold-hi);
+  letter-spacing: 3px;
+}
+.maphead .meta {
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 1px;
+}
+.maphead .season {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--jade);
+  letter-spacing: 2px;
+}
+.map-legend {
+  position: absolute;
+  left: 14px;
+  bottom: 12px;
+  z-index: 6;
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  max-width: 560px;
+  padding: 8px 10px;
+  background: rgba(5, 9, 7, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  font-size: 10px;
+  color: #a9b1a9;
+}
+.map-legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  vertical-align: middle;
+  border: 1px solid rgba(0, 0, 0, 0.4);
+}
+.compass {
+  position: absolute;
+  right: 16px;
+  top: 56px;
+  width: 54px;
+  height: 54px;
+  border: 1px solid rgba(201, 169, 97, 0.28);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--gold);
+  font-family: var(--font-title);
+  font-size: 13px;
+  background: rgba(5, 9, 7, 0.5);
+  pointer-events: none;
+}
+.compass::before {
+  content: "";
+  position: absolute;
+  width: 1px;
+  height: 44px;
+  background: linear-gradient(180deg, var(--gold), transparent);
+}
+.compass span {
+  transform: translateY(-14px);
+  font-size: 10px;
+}
+
+.map-tip {
+  position: absolute;
+  z-index: 8;
+  pointer-events: none;
+  padding: 6px 10px;
+  background: rgba(4, 8, 6, 0.94);
+  border: 1px solid rgba(201, 169, 97, 0.3);
+  font-size: 11px;
+  color: var(--text);
+  white-space: nowrap;
+  transform: translate(12px, 12px);
+}
+
+/* ---------- 底栏 ---------- */
+.bottombar {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 18px;
+  background: linear-gradient(0deg, rgba(6, 11, 9, 0.99), rgba(8, 14, 11, 0.9));
+  border-top: 1px solid var(--line);
+}
+.log {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: #9aa29a;
+  min-width: 0;
+  flex: 1;
+}
+.log div {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.log b {
+  color: var(--gold);
+  font-weight: 400;
+  font-family: var(--font-num);
+  font-size: 10px;
+  margin-right: 6px;
+}
+.log .kind-war {
+  color: #c9a18c;
+}
+.log .kind-good {
+  color: #a9c7b4;
+}
+.log .kind-cult {
+  color: #d8c9a0;
+}
+.turninfo {
+  font-size: 11px;
+  color: var(--muted);
+  text-align: right;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.turninfo b {
+  color: var(--gold);
+  font-family: var(--font-num);
+  font-weight: 400;
+}
+
+.btn-turn {
+  flex: 0 0 auto;
+  height: 40px;
+  padding: 0 26px;
+  border: 1px solid #d8bd80;
+  color: #20180a;
+  font-family: var(--font-title);
+  font-size: 17px;
+  letter-spacing: 4px;
+  background: linear-gradient(180deg, #e2c98d, #c9a961 55%, #a9873f);
+  box-shadow: 0 0 18px rgba(201, 169, 97, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+.btn-turn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.btn-turn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+/* ---------- 窄屏兜底 ---------- */
+@media (max-width: 1360px) {
+  .left {
+    width: 224px;
+    flex-basis: 224px;
+  }
+  .right {
+    width: 326px;
+    flex-basis: 326px;
+  }
+  .res .chip:nth-child(4) {
+    display: none;
+  }
+}
+@media (max-width: 1120px) {
+  .left {
+    display: none;
+  }
+  .vtag.locked {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  .right {
+    display: none;
+  }
+}
+
+/* ---------- SVG 地图 ---------- */
+.hexmap-host {
+  position: absolute;
+  inset: 0;
+}
+.hexmap-host svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.hexmap-host svg text {
+  font-family: var(--font-body);
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.85);
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.city-node {
+  cursor: pointer;
+}
+.city-node:hover circle {
+  filter: brightness(1.3);
+}
+.site-node,
+.legion-node {
+  pointer-events: none;
+}
+
+/* ---------- 地图交互 ---------- */
+.hexmap-host svg {
+  touch-action: none;
+  cursor: grab;
+}
+.hexmap-host svg:active {
+  cursor: grabbing;
+}
+.map-reset {
+  position: absolute;
+  right: 16px;
+  bottom: 54px;
+  z-index: 7;
+  padding: 4px 10px;
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: var(--muted);
+  border: 1px solid rgba(201, 169, 97, 0.25);
+  background: rgba(5, 9, 7, 0.6);
+}
+.map-reset:hover {
+  color: var(--gold);
+  border-color: rgba(201, 169, 97, 0.5);
+}
+.map-hint {
+  position: absolute;
+  right: 16px;
+  bottom: 90px;
+  text-align: right;
+  z-index: 7;
+  font-size: 10px;
+  color: rgba(139, 148, 140, 0.6);
+  letter-spacing: 1px;
+  pointer-events: none;
+}

@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>九仙劫 · 主界面</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <div class="stage"></div><div class="grain"></div>
+  <div class="mist m1"></div><div class="mist m2"></div>
+
+  <header class="topbar">
+    <div class="seal">青</div>
+    <div class="faction">
+      <b>青玄宗</b>
+      <span>天元三十七年 · 春</span>
+    </div>
+    <div class="res">
+      <div class="chip"><i class="ic"></i><span class="k">灵石</span><b>12,480</b><em>+1,860</em></div>
+      <div class="chip"><i class="ic gold"></i><span class="k">粮食</span><b>86,400</b><em>+4,120</em></div>
+      <div class="chip"><i class="ic blue"></i><span class="k">人口</span><b>32.6万</b><em>+2.1%</em></div>
+      <div class="chip"><i class="ic red"></i><span class="k">材料</span><b>3阶 ×12</b></div>
+    </div>
+    <div class="spacer"></div>
+    <div class="victory">
+      <span class="vtag">九仙 <b>2/9</b></span>
+      <span class="vtag">霸业 <b>7/42</b></span>
+      <span class="vtag">邪祭 <b>0/3</b></span>
+    </div>
+  </header>
+
+  <main class="main">
+    <aside class="left panel">
+      <div class="sec">
+        <div class="sec-title">势力概览<small>第 37 年</small></div>
+        <div class="kv"><span class="k">城池</span><span class="v">7 / 42</span></div>
+        <div class="kv"><span class="k">修士</span><span class="v">23</span></div>
+        <div class="kv"><span class="k">总战力</span><span class="v">4.28 万</span></div>
+        <div class="kv"><span class="k">灵石 / 年</span><span class="v up">+1,860</span></div>
+        <div class="kv"><span class="k">粮食 / 年</span><span class="v up">+4,120</span></div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-title">胜利进度</div>
+        <div class="kv"><span class="k">九仙降世</span><span class="v">2 / 9</span></div>
+        <div class="bar gold"><i style="width:22%"></i></div>
+        <div class="kv"><span class="k">统一征服</span><span class="v">7 / 42</span></div>
+        <div class="bar"><i style="width:17%"></i></div>
+        <div class="kv"><span class="k">邪祭圣器</span><span class="v">0 / 3</span></div>
+        <div class="bar red"><i style="width:2%"></i></div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-title">待决事务<small>3</small></div>
+        <div class="listitem"><span class="dot"></span><span class="txt">临江城·灵田升级完成<span class="sub">可继续建造 2 项</span></span></div>
+        <div class="listitem"><span class="dot g"></span><span class="txt">内门弟子「沈砚」申请入峰<span class="sub">筑基中期 · 中品金灵根</span></span></div>
+        <div class="listitem"><span class="dot r"></span><span class="txt">赤霄阁在落霞城传教<span class="sub">城池忠诚 -1 / 年</span></span></div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-title">诸方势力</div>
+        <div class="faction-row"><span class="flag"></span><b>青玄宗</b><span>7 城 · 4.3万</span></div>
+        <div class="faction-row"><span class="flag r"></span><b>赤霄阁</b><span>9 城 · 6.1万</span></div>
+        <div class="faction-row"><span class="flag n"></span><b>万兽谷</b><span>5 城 · 3.2万</span></div>
+        <div class="faction-row"><span class="flag n"></span><b>散修联盟</b><span>中立</span></div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-title">宗门状态</div>
+        <div class="kv"><span class="k">内门峰</span><span class="v">3 座</span></div>
+        <div class="kv"><span class="k">弟子</span><span class="v">46 人</span></div>
+        <div class="kv"><span class="k">家族化</span><span class="v down">2 层 · -10%</span></div>
+      </div>
+    </aside>
+
+    <section class="mapwrap">
+      <div class="maphead">
+        <span class="name">青岚大陆</span>
+        <span class="meta">东域 · 坐标 37,19</span>
+        <span class="season">灵气 浓郁 · 春风</span>
+      </div>
+      <svg class="map" id="map" width="950" height="856" viewBox="0 0 950 856"></svg>
+      <div class="compass"><span>北</span></div>
+      <div class="maplegend">
+        <span><i style="background:#3b4430"></i>平原</span>
+        <span><i style="background:#22382a"></i>森林</span>
+        <span><i style="background:#4b4738"></i>山地</span>
+        <span><i style="background:#1a3b48"></i>巨湖</span>
+        <span><i style="background:#4d545a"></i>雪原</span>
+        <span><i style="background:#5b5344"></i>通天峰</span>
+        <span><i style="background:#352b46"></i>毒瘴林</span>
+        <span><i style="background:#0c1e2b"></i>海渊</span>
+      </div>
+    </section>
+
+    <aside class="right panel">
+      <div class="tabs">
+        <div class="tab on">城池</div><div class="tab">修士</div><div class="tab">势力</div><div class="tab">事件</div>
+      </div>
+      <div class="cityhead">
+        <span class="big">临江城</span>
+        <span class="lv">郡城</span>
+        <span class="own">青玄宗</span>
+      </div>
+      <div class="citygrid">
+        <div class="cell"><div class="k">人口</div><div class="v">182,400</div><div class="d">+2.1% / 年</div></div>
+        <div class="cell"><div class="k">粮食</div><div class="v">+18,000</div><div class="d">盈余 +6,200</div></div>
+        <div class="cell"><div class="k">灵石</div><div class="v">+2,140</div><div class="d">税率 10%</div></div>
+        <div class="cell"><div class="k">城防</div><div class="v">1.7</div><div class="d">大阵 +0.5</div></div>
+      </div>
+      <div class="sec" style="border-bottom:1px solid rgba(255,255,255,.045)">
+        <div class="sec-title">城池忠诚<small>72 / 100</small></div>
+        <div class="bar"><i style="width:72%"></i></div>
+        <div class="kv"><span class="k">治安官</span><span class="v">白芷 · 练气后期</span></div>
+        <div class="kv"><span class="k">驻军</span><span class="v">3 名修士 · 1,200 凡兵</span></div>
+      </div>
+      <div class="sec" style="flex:1">
+        <div class="sec-title">驻军<small>战力 8,420</small></div>
+        <div class="unitline"><span class="ava">凌</span><span class="nm">凌霜</span><span class="rg">金丹后期</span><span class="pw">6,250</span></div>
+        <div class="unitline"><span class="ava">沈</span><span class="nm">沈砚</span><span class="rg">筑基中期</span><span class="pw">1,250</span></div>
+        <div class="unitline"><span class="ava">白</span><span class="nm">白芷</span><span class="rg">练气后期</span><span class="pw">620</span></div>
+        <div class="unitline"><span class="ava">兵</span><span class="nm">临江守备营</span><span class="rg">凡兵 1,200</span><span class="pw">300</span></div>
+        <div class="kv" style="margin-top:8px"><span class="k">建筑</span><span class="v">6 / 8</span></div>
+        <div class="tags" style="margin-top:8px">
+          <span class="tag">灵田 Lv3</span>
+          <span class="tag">学堂 Lv2</span>
+          <span class="tag">集市 Lv1</span>
+          <span class="tag">城墙 Lv2</span>
+          <span class="tag gold">护城大阵 Lv1</span>
+          <span class="tag gold">聚灵阵 Lv1</span>
+        </div>
+        <div class="sec-title" style="margin-top:16px">产出来源</div>
+        <div class="kv"><span class="k">税收</span><span class="v">+2,000</span></div>
+        <div class="kv"><span class="k">修士副产</span><span class="v">+140</span></div>
+        <div class="kv"><span class="k">矿脉 / 贸易</span><span class="v">0</span></div>
+      </div>
+      <div class="btnrow">
+        <div class="btn gold">进入城池</div>
+        <div class="btn dim">派遣</div>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="bottombar">
+    <div class="log">
+      <div><b>37年</b>青玄宗攻占「落霞城」，赤霄阁退守赤霄关。</div>
+      <div><b>37年</b>秘境「寒潭」于东北开启，预计持续 5 年。</div>
+      <div><b>36年</b>凌霜突破至金丹后期，寿元 +150。</div>
+    </div>
+    <div class="turninfo">回合 <b>37</b> / 150<br>下一回合：天元三十八年</div>
+    <button class="btn-turn">结束回合</button>
+  </footer>
+</div>
+
+<script>
+(function(){
+  const R=26, COLS=20, ROWS=20, OX=14, OY=14;
+  const HW=Math.sqrt(3)*R, VH=R*1.5;
+  const NS='http://www.w3.org/2000/svg';
+  const svg=document.getElementById('map');
+  const colors={0:'#4a5238',1:'#27442f',2:'#5c5847',3:'#1d4f60',4:'#6a7278',5:'#7a6b4e',6:'#43315c',7:'#0a2233',8:'#5a4c2c'};
+
+  function px(c,r){ return {x: OX + HW*c + (r%2? HW/2:0), y: OY + VH*r}; }
+  function noise(c,r){
+    return Math.sin(c*0.22+r*0.31)*0.55 + Math.sin(c*0.11-r*0.17)*0.45 + Math.sin((c+r)*0.07)*0.35;
+  }
+  function dist(c,r,c2,r2){ const a=px(c,r), b=px(c2,r2); return Math.hypot(a.x-b.x,a.y-b.y)/HW; }
+
+  const cities=[
+    {c:3,r:3,n:'天枢峰',kind:'驻地',own:'p',icon:'峰'},
+    {c:5,r:7,n:'临江城',kind:'郡城',own:'p',sel:true},
+    {c:8,r:5,n:'云梦泽',kind:'县城',own:'p'},
+    {c:4,r:11,n:'落霞城',kind:'县城',own:'p'},
+    {c:11,r:8,n:'赤霄关',kind:'郡城',own:'e'},
+    {c:14,r:6,n:'焚天城',kind:'州城',own:'e'},
+    {c:7,r:14,n:'青石镇',kind:'集镇',own:'n'},
+    {c:12,r:15,n:'万兽原',kind:'县城',own:'n'},
+    {c:16,r:12,n:'寒潭秘境',kind:'秘境',own:'s'}
+  ];
+
+  function terrainAt(c,r){
+    if(c>=18) return 7;
+    if(dist(c,r,14,4)<2.4) return 3;
+    if(dist(c,r,17,17)<2.6) return 6;
+    if(r<1.6) return 4;
+    const n=noise(c,r);
+    if(n>0.78) return 5;
+    if(n>0.46) return 2;
+    if(n>0.16) return 1;
+    if(n<-0.52) return 8;
+    return 0;
+  }
+
+  const grid=[];
+  for(let r=0;r<ROWS;r++){
+    grid[r]=[];
+    for(let c=0;c<COLS;c++) grid[r][c]=terrainAt(c,r);
+  }
+  // 城市周围强制为陆地
+  cities.forEach(ct=>{
+    for(let dr=-1;dr<=1;dr++) for(let dc=-1;dc<=1;dc++){
+      const c=ct.c+dc, r=ct.r+dr;
+      if(c>=0&&c<COLS&&r>=0&&r<ROWS){
+        const t=grid[r][c];
+        if(t===3||t===7||t===6||t===5) grid[r][c]=0;
+      }
+    }
+  });
+
+  function el(tag,attrs){ const e=document.createElementNS(NS,tag); for(const k in attrs) e.setAttribute(k,attrs[k]); return e; }
+
+  // 地形
+  for(let r=0;r<ROWS;r++){
+    for(let c=0;c<COLS;c++){
+      const p=px(c,r);
+      let pts=[];
+      for(let i=0;i<6;i++){
+        const a=Math.PI/180*(60*i-30);
+        pts.push((p.x+R*Math.cos(a)).toFixed(1)+','+(p.y+R*Math.sin(a)).toFixed(1));
+      }
+      const t=grid[r][c];
+      const poly=el('polygon',{points:pts.join(' '),fill:colors[t],stroke:t===7?'rgba(0,0,0,0)':'rgba(0,0,0,.26)','stroke-width':0.8});
+      svg.appendChild(poly);
+      // 明暗变化
+      const sh=(Math.sin(c*12.9898+r*78.233)*43758.5453)%1;
+      const ov=el('polygon',{points:pts.join(' '),fill: sh>0? '#ffffff':'#000000','fill-opacity':(Math.abs(sh)*0.04).toFixed(3)});
+      svg.appendChild(ov);
+    }
+  }
+
+  // 领土染色
+  cities.forEach(ct=>{
+    if(ct.own==='s') return;
+    const rgb = ct.own==='p' ? '111,211,168' : ct.own==='e' ? '181,68,46' : '139,148,140';
+    for(let r=0;r<ROWS;r++){
+      for(let c=0;c<COLS;c++){
+        if(dist(c,r,ct.c,ct.r)>2.1) continue;
+        const p=px(c,r); let pts=[];
+        for(let i=0;i<6;i++){const a=Math.PI/180*(60*i-30);pts.push((p.x+R*Math.cos(a)).toFixed(1)+','+(p.y+R*Math.sin(a)).toFixed(1));}
+        svg.appendChild(el('polygon',{points:pts.join(' '),fill:'rgba('+rgb+',0.10)',stroke:'none'}));
+      }
+    }
+  });
+
+  // 河流
+  const river=[[2,2],[4,4],[6,6],[7,8],[8,11],[9,14],[11,17],[13,19]];
+  const rp=river.map(q=>px(q[0],q[1]));
+  let d='M'+rp[0].x+' '+rp[0].y;
+  for(let i=1;i<rp.length-1;i++){
+    const xc=(rp[i].x+rp[i+1].x)/2, yc=(rp[i].y+rp[i+1].y)/2;
+    d+=' Q'+rp[i].x+' '+rp[i].y+' '+xc+' '+yc;
+  }
+  d+=' L'+rp[rp.length-1].x+' '+rp[rp.length-1].y;
+  svg.appendChild(el('path',{d:d,fill:'none',stroke:'#123a49','stroke-width':9,'stroke-linecap':'round','stroke-linejoin':'round','opacity':.85}));
+  svg.appendChild(el('path',{d:d,fill:'none',stroke:'#2f6f82','stroke-width':2.5,'stroke-linecap':'round','stroke-linejoin':'round','opacity':.75}));
+
+  // 道路
+  const roads=[[3,3,5,7],[5,7,8,5],[5,7,4,11],[4,11,7,14]];
+  roads.forEach(rd=>{
+    const a=px(rd[0],rd[1]), b=px(rd[2],rd[3]);
+    svg.appendChild(el('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:'rgba(201,169,97,.28)','stroke-width':1.4,'stroke-dasharray':'5 5'}));
+  });
+
+  // 城池
+  const ownColor={p:'#6fd3a8',e:'#b5442e',n:'#8b948c',s:'#8a6fb0'};
+  cities.forEach(ct=>{
+    const p=px(ct.c,ct.r);
+    const col=ownColor[ct.own];
+    if(ct.sel){
+      svg.appendChild(el('circle',{cx:p.x,cy:p.y,r:24,fill:'none',stroke:'rgba(201,169,97,.55)','stroke-width':1,'stroke-dasharray':'3 4'}));
+      svg.appendChild(el('circle',{cx:p.x,cy:p.y,r:18,fill:'rgba(201,169,97,.10)'}));
+    }
+    svg.appendChild(el('circle',{cx:p.x,cy:p.y,r:13,fill:'rgba(5,9,7,.88)',stroke:col,'stroke-width':1.6}));
+    // 菱形标记
+    svg.appendChild(el('rect',{x:p.x-4.5,y:p.y-4.5,width:9,height:9,transform:`rotate(45 ${p.x} ${p.y})`,fill:col,opacity:.9}));
+    if(ct.kind==='驻地'){
+      svg.appendChild(el('circle',{cx:p.x,cy:p.y,r:17,fill:'none',stroke:col,'stroke-width':1,opacity:.5}));
+    }
+    // 标签
+    const w=ct.n.length*13+14;
+    const ly=p.y+18;
+    svg.appendChild(el('rect',{x:p.x-w/2,y:ly-11,width:w,height:19,rx:2,fill:'rgba(4,8,6,.82)',stroke:'rgba(255,255,255,.07)','stroke-width':1}));
+    const tx=el('text',{x:p.x,y:ly+3,'text-anchor':'middle','font-size':12,fill:'#e7e1d1'});
+    tx.textContent=ct.n;
+    svg.appendChild(tx);
+  });
+
+  // 海渊题字
+  const sea=el('text',{x:905,y:400,'font-size':15,fill:'rgba(122,164,186,.42)',transform:'rotate(90 905 400)','letter-spacing':6});
+  sea.textContent='无 尽 海 渊';
+  svg.appendChild(sea);
+
+  // 行军旗
+  [{c:6,r:5,own:'p'},{c:10,r:10,own:'e'}].forEach(a=>{
+    const p=px(a.c,a.r);
+    const col=a.own==='p'?'#6fd3a8':'#b5442e';
+    svg.appendChild(el('line',{x1:p.x+15,y1:p.y-2,x2:p.x+15,y2:p.y-21,stroke:'#d8d3c4','stroke-width':1.4}));
+    svg.appendChild(el('polygon',{points:(p.x+15)+','+(p.y-21)+' '+(p.x+33)+','+(p.y-16)+' '+(p.x+15)+','+(p.y-11),fill:col,opacity:.92}));
+    svg.appendChild(el('circle',{cx:p.x+15,cy:p.y-3,r:3.2,fill:col}));
+  });
+
+  // 迷雾（东侧未探索）
+  const defs=el('defs',{});
+  const lg=el('linearGradient',{id:'fog',x1:'0',y1:'0',x2:'1',y2:'0'});
+  lg.appendChild(el('stop',{offset:'0','stop-color':'#050806','stop-opacity':'0'}));
+  lg.appendChild(el('stop',{offset:'1','stop-color':'#050806','stop-opacity':'0.62'}));
+  defs.appendChild(lg);
+  svg.appendChild(defs);
+  svg.appendChild(el('rect',{x:880,y:0,width:70,height:856,fill:'url(#fog)'}));
+  // 暗角
+  const rg=el('radialGradient',{id:'vig',cx:'0.5',cy:'0.5',r:'0.72'});
+  rg.appendChild(el('stop',{offset:'0.55','stop-color':'#000','stop-opacity':'0'}));
+  rg.appendChild(el('stop',{offset:'1','stop-color':'#000','stop-opacity':'0.55'}));
+  defs.appendChild(rg);
+  svg.appendChild(el('rect',{x:0,y:0,width:950,height:856,fill:'url(#vig)','pointer-events':'none'}));
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,138 @@
+/**
+ * 全局状态桥。
+ *
+ * 刻意做薄：UI 只拿 game + ui，所有修改都走 dispatch(Command)。
+ * core 保持纯函数，store 只负责「替换状态、存档、提示」。
+ */
+import { create } from 'zustand'
+import type { CharId, CityId, Command, GameState } from '../core/types'
+import { applyCommand } from '../core/commands'
+import { createInitialState } from '../core/state'
+import { hashSeed } from '../core/rng'
+import { loadFromStorage, saveToStorage } from '../lib/storage'
+
+export type RightTab = 'city' | 'char' | 'faction' | 'event'
+
+export type ModalState =
+  | { kind: 'city'; cityId: CityId }
+  | { kind: 'character'; charId: CharId }
+  | { kind: 'breakthrough'; charId: CharId }
+  | { kind: 'attack'; fromCityId: CityId; toCityId?: CityId }
+  | { kind: 'menu' }
+  | { kind: 'help' }
+  | null
+
+export interface UiState {
+  selectedCityId: CityId | null
+  selectedCharId: CharId | null
+  tab: RightTab
+  modal: ModalState
+  toast: { id: number; text: string; kind: 'info' | 'error' } | null
+}
+
+export interface GameStore {
+  game: GameState
+  ui: UiState
+  dispatch: (command: Command) => boolean
+  selectCity: (id: CityId | null) => void
+  selectCharacter: (id: CharId | null) => void
+  setTab: (tab: RightTab) => void
+  openModal: (modal: ModalState) => void
+  closeModal: () => void
+  notify: (text: string, kind?: 'info' | 'error') => void
+  newGame: (seed?: number) => void
+  replaceGame: (state: GameState) => void
+}
+
+function freshGame(seed?: number): GameState {
+  return createInitialState(seed ?? hashSeed(String(Date.now()) + Math.random()))
+}
+
+function initialGame(): GameState {
+  const stored = loadFromStorage()
+  if (stored) return stored.state
+  return freshGame()
+}
+
+/** 默认选中玩家山门，右栏一进来就是有内容的城池卡 */
+function initialUi(game: GameState): UiState {
+  const capital = Object.values(game.cities).find((city) => city.owner === game.playerId && city.isCapital)
+  return {
+    selectedCityId: capital ? capital.id : null,
+    selectedCharId: null,
+    tab: 'city',
+    modal: null,
+    toast: null,
+  }
+}
+
+
+let toastSeq = 0
+let toastTimer: ReturnType<typeof setTimeout> | null = null
+
+const startGame = initialGame()
+
+export const useGameStore = create<GameStore>((set, get) => ({
+  game: startGame,
+  ui: initialUi(startGame),
+
+  dispatch: (command) => {
+    const current = get().game
+    const result = applyCommand(current, command)
+    if (!result.ok) {
+      get().notify(result.error ?? '操作失败', 'error')
+      return false
+    }
+    set({ game: result.state })
+    saveToStorage(result.state)
+    if (command.kind === 'endTurn' && result.state.status !== 'playing') {
+      set((state) => ({ ui: { ...state.ui, modal: null } }))
+    }
+    return true
+  },
+
+  selectCity: (id) =>
+    set((state) => ({
+      ui: {
+        ...state.ui,
+        selectedCityId: id,
+        selectedCharId: id ? null : state.ui.selectedCharId,
+        tab: 'city',
+      },
+    })),
+
+  selectCharacter: (id) =>
+    set((state) => ({ ui: { ...state.ui, selectedCharId: id, tab: 'char' } })),
+
+  setTab: (tab) => set((state) => ({ ui: { ...state.ui, tab } })),
+
+  openModal: (modal) => set((state) => ({ ui: { ...state.ui, modal } })),
+
+  closeModal: () => set((state) => ({ ui: { ...state.ui, modal: null } })),
+
+  notify: (text, kind = 'info') => {
+    const id = ++toastSeq
+    set((state) => ({ ui: { ...state.ui, toast: { id, text, kind } } }))
+    if (toastTimer) clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => {
+      const current = get().ui.toast
+      if (current && current.id === id) set((state) => ({ ui: { ...state.ui, toast: null } }))
+    }, 2600)
+  },
+
+  newGame: (seed) => {
+    const game = freshGame(seed)
+    saveToStorage(game)
+    set({ game, ui: initialUi(game) })
+  },
+
+  replaceGame: (state) => {
+    saveToStorage(state)
+    set({ game: state, ui: initialUi(state) })
+  },
+}))
+
+/** 便捷选择器：玩家势力 */
+export function usePlayer() {
+  return useGameStore((state) => state.game.factions[state.game.playerId])
+}

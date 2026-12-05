@@ -1,0 +1,42 @@
+/** 地图面板：标题条 + 地图 + 指北针 + 图例 */
+import { useGameStore } from '../../store/gameStore'
+import { TERRAINS, TERRAIN_KEYS } from '../../core/data/terrain'
+import { MAP_NAME, REGION_NAME } from '../../core/data/map'
+import { HexMap } from '../../render/HexMap'
+
+const SEASONS = ['春', '夏', '秋', '冬']
+
+export function MapPane() {
+  const game = useGameStore((state) => state.game)
+  const ui = useGameStore((state) => state.ui)
+  const selectCity = useGameStore((state) => state.selectCity)
+  const selected = ui.selectedCityId ? game.cities[ui.selectedCityId] : null
+  const season = SEASONS[(game.turn - 1) % 4]
+
+  return (
+    <section className="mapwrap">
+      <div className="maphead">
+        <span className="name">{MAP_NAME}</span>
+        <span className="meta">
+          {REGION_NAME} · {selected ? '坐标 ' + selected.hex.c + ',' + selected.hex.r : '未选中'}
+        </span>
+        <span className="season">灵气 浓郁 · {season}风</span>
+      </div>
+
+      <HexMap game={game} selectedCityId={ui.selectedCityId} onSelectCity={selectCity} />
+
+      <div className="compass">
+        <span>北</span>
+      </div>
+
+      <div className="map-legend">
+        {TERRAIN_KEYS.map((key) => (
+          <span key={key}>
+            <i style={{ background: TERRAINS[key].legend }} />
+            {TERRAINS[key].name}
+          </span>
+        ))}
+      </div>
+    </section>
+  )
+}

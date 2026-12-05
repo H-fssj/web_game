@@ -1,0 +1,91 @@
+/* ==========================================================================
+   设计令牌 —— 取自 mockups/style.css 的视觉规范，界面各处只引用变量
+   ========================================================================== */
+:root {
+  --ink: #050806;
+  --ink-2: #0a110e;
+  --panel-a: rgba(16, 25, 21, 0.95);
+  --panel-b: rgba(8, 13, 11, 0.97);
+  --jade: #6fd3a8;
+  --jade-dim: #3f8f6e;
+  --gold: #c9a961;
+  --gold-hi: #e8cf95;
+  --cinnabar: #b5442e;
+  --violet: #8a6fb0;
+  --text: #ded8c8;
+  --muted: #8b948c;
+  --line: rgba(201, 169, 97, 0.16);
+  --line-soft: rgba(201, 169, 97, 0.08);
+  --danger: #c9705a;
+
+  --font-title: "STKaiti", "KaiTi", "STSong", "Songti SC", serif;
+  --font-body: "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  --font-num: "Consolas", "SFMono-Regular", "Courier New", monospace;
+
+  --radius: 2px;
+  --shadow-panel: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--ink);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+select {
+  font: inherit;
+  color: var(--text);
+  background: #0b1310;
+  border: 1px solid rgba(201, 169, 97, 0.25);
+  padding: 4px 6px;
+  outline: none;
+}
+
+::selection {
+  background: rgba(201, 169, 97, 0.3);
+}
+
+/* 细滚动条 */
+.scroll {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(201, 169, 97, 0.25) transparent;
+}
+.scroll::-webkit-scrollbar {
+  width: 5px;
+}
+.scroll::-webkit-scrollbar-thumb {
+  background: rgba(201, 169, 97, 0.22);
+}
+.scroll::-webkit-scrollbar-track {
+  background: transparent;
+}

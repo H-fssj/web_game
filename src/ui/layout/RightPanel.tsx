@@ -1,0 +1,283 @@
+/** 右栏：当前选中对象的详情，四个标签页共用一个容器 */
+import { useGameStore, type RightTab } from '../../store/gameStore'
+import type { Character, City, GameState } from '../../core/types'
+import {
+  breakthroughPreview,
+  charPower,
+  cityDefensePower,
+  cityEconomy,
+  cultivationPreview,
+  factionColor,
+  factionName,
+} from '../../core/selectors'
+import { REALMS, realmLabel } from '../../core/data/realms'
+import { COMPREHENSIONS, ROOTS, TRAITS } from '../../core/data/attributes'
+import { BUILDINGS } from '../../core/data/buildings'
+import { CITY_LEVELS } from '../../core/data/cityLevels'
+import { charactersInCity } from '../../core/state'
+import { fmtInt, fmtPct, fmtSigned } from '../../core/format'
+import { Bar, Empty, KV, Section, StatCell, Tag, UnitLine } from '../components/Basics'
+import { Btn, TabBar } from '../components/Controls'
+
+const TABS: Array<{ key: RightTab; label: string }> = [
+  { key: 'city', label: '城池' },
+  { key: 'char', label: '修士' },
+  { key: 'faction', label: '势力' },
+  { key: 'event', label: '事件' },
+]
+
+function roleName(role: 'mayor' | 'general' | 'sheriff'): string {
+  if (role === 'mayor') return '城主'
+  if (role === 'general') return '主将'
+  return '治安官'
+}
+
+function CityTab({ game, city }: { game: GameState; city: City }) {
+  const openModal = useGameStore((state) => state.openModal)
+  const selectCharacter = useGameStore((state) => state.selectCharacter)
+  const isOwn = city.owner === game.playerId
+  const level = CITY_LEVELS[city.level]
+  const economy = cityEconomy(game, city)
+  const defense = cityDefensePower(game, city)
+  const garrison = charactersInCity(game, city.id)
+  const built = Object.entries(city.buildings).filter(([, value]) => !!value && value > 0)
+  const officials = (['mayor', 'general', 'sheriff'] as const).map((role) => ({
+    role,
+    character: city.officials[role] ? game.characters[city.officials[role] as string] ?? null : null,
+  }))
+
+  return (
+    <>
+      <div className="cityhead">
+        <span className="big">{city.name}</span>
+        <span className="lv">{level.name}</span>
+        <span className="own" style={{ color: factionColor(game, city.owner) }}>
+          {factionName(game, city.owner)}
+        </span>
+      </div>
+      <div className="citygrid">
+        <StatCell k="人口" v={fmtInt(city.population)} d={fmtPct(city.population / economy.popCap) + ' 上限'} />
+        <StatCell k="粮食" v={fmtSigned(economy.foodNet)} d={economy.foodNet >= 0 ? '盈余' : '缺口'} />
+        <StatCell k="灵石" v={fmtSigned(economy.netStone)} d={'税率 ' + Math.round(city.taxRate * 100) + '%'} />
+        <StatCell k="城防" v={fmtInt(defense)} d={'系数 ' + economy.defense.toFixed(1)} />
+      </div>
+
+      <Section title="城池忠诚" note={Math.round(city.loyalty) + ' / 100'}>
+        <Bar value={city.loyalty / 100} tone={city.loyalty < 40 ? 'red' : ''} />
+        <KV k="治安官" v={officials[2].character ? officials[2].character.name + ' · ' + realmLabel(officials[2].character.realm, officials[2].character.stage) : '空缺'} />
+        <KV k="驻军" v={garrison.length + ' 名修士 · ' + fmtInt(city.garrison.militia) + ' 凡兵'} />
+        <KV k="建筑槽位" v={built.length + ' / ' + level.slots} />
+      </Section>
+
+      <Section title="职位">
+        {officials.map((entry) => (
+          <div className="official" key={entry.role}>
+            <span className="pos">{roleName(entry.role)}</span>
+            <span className="nm">{entry.character ? entry.character.name : '空缺'}</span>
+            <span className="eff">
+              {entry.character ? realmLabel(entry.character.realm, entry.character.stage) : '未任命'}
+            </span>
+          </div>
+        ))}
+      </Section>
+
+      <Section title="驻军" note={'战力 ' + fmtInt(defense)}>
+        {garrison.length === 0 ? <Empty>城中无修士驻守</Empty> : null}
+        {garrison.map((character) => (
+          <UnitLine
+            key={character.id}
+            name={character.name}
+            realm={realmLabel(character.realm, character.stage)}
+            power={fmtInt(charPower(game, character))}
+            badge={character.name.slice(0, 1)}
+            onClick={() => selectCharacter(character.id)}
+          />
+        ))}
+        <div className="tags" style={{ marginTop: 10 }}>
+          {built.map(([key, value]) => (
+            <Tag key={key} tone={BUILDINGS[key]?.category === 'military' || BUILDINGS[key]?.category === 'mystic' ? 'gold' : undefined}>
+              {(BUILDINGS[key]?.name ?? key) + ' Lv' + value}
+            </Tag>
+          ))}
+          {built.length === 0 ? <Tag tone="dim">暂无建筑</Tag> : null}
+        </div>
+      </Section>
+
+      <Section title="产出来源">
+        <KV k="税收" v={fmtSigned(economy.tax)} />
+        <KV k="修士副产" v={fmtSigned(economy.charOutput)} />
+        <KV k="矿脉 / 资源点" v={fmtSigned(economy.siteStone)} />
+        <KV k="维护支出" v={fmtSigned(-economy.upkeep)} tone="down" />
+      </Section>
+
+      <div className="btnrow">
+        <Btn tone="gold" onClick={() => openModal({ kind: 'city', cityId: city.id })}>
+          进入城池
+        </Btn>
+        <Btn tone="dim" disabled={!isOwn} onClick={() => openModal({ kind: 'attack', fromCityId: city.id })}>
+          出征
+        </Btn>
+      </div>
+    </>
+  )
+}
+
+function CharTab({ game, character }: { game: GameState; character: Character }) {
+  const openModal = useGameStore((state) => state.openModal)
+  const cultivation = cultivationPreview(game, character)
+  const breakthrough = breakthroughPreview(game, character)
+  const city = character.location.kind === 'city' ? game.cities[character.location.cityId] : null
+  const ready = !breakthrough.blocked && !breakthrough.noTarget
+
+  return (
+    <>
+      <div className="cityhead">
+        <span className="big">{character.name}</span>
+        <span className="lv">{realmLabel(character.realm, character.stage)}</span>
+        <span className="own" style={{ color: factionColor(game, character.factionId) }}>
+          {factionName(game, character.factionId)}
+        </span>
+      </div>
+
+      <Section title="修行" note={city ? city.name : '行军中'}>
+        <Bar value={cultivation.progress} />
+        <KV k="修为" v={fmtInt(cultivation.exp) + ' / ' + fmtInt(cultivation.need)} />
+        <KV k="修炼速度" v={fmtInt(cultivation.rate) + ' / 年'} tone="up" />
+        <KV k="灵根" v={ROOTS[character.root].name} tone="gold" />
+        <KV k="悟性" v={COMPREHENSIONS[character.comprehension].name} />
+      </Section>
+
+      <Section title="状态">
+        <div className="attrs" style={{ marginTop: 0 }}>
+          <div className="a">
+            <div className="k">战力</div>
+            <div className="v gold">{fmtInt(charPower(game, character))}</div>
+          </div>
+          <div className="a">
+            <div className="k">寿元</div>
+            <div className="v">
+              {character.age} / {REALMS[character.realm].lifespan}
+            </div>
+          </div>
+          <div className="a">
+            <div className="k">忠诚</div>
+            <div className="v">{Math.round(character.loyalty)}</div>
+          </div>
+        </div>
+        <div className="tags" style={{ marginTop: 10 }}>
+          {character.traits.length === 0 ? <Tag tone="dim">无特殊词条</Tag> : null}
+          {character.traits.map((key) => (
+            <Tag key={key} tone={TRAITS[key]?.kind === 'negative' ? 'red' : TRAITS[key]?.kind === 'positive' ? 'gold' : undefined} title={TRAITS[key]?.desc}>
+              {TRAITS[key]?.name ?? key}
+            </Tag>
+          ))}
+        </div>
+      </Section>
+
+      <div className="btnrow">
+        <Btn tone="gold" onClick={() => openModal({ kind: 'character', charId: character.id })}>
+          查看档案
+        </Btn>
+        <Btn
+          tone="dim"
+          disabled={!ready}
+          title={breakthrough.blocked ?? ''}
+          onClick={() => openModal({ kind: 'breakthrough', charId: character.id })}
+        >
+          {ready ? '准备突破' : '修为未满'}
+        </Btn>
+      </div>
+    </>
+  )
+}
+
+function FactionTab({ game }: { game: GameState }) {
+  const selectCity = useGameStore((state) => state.selectCity)
+  const factions = Object.values(game.factions)
+  const owned = Object.values(game.cities).filter((city) => city.owner === game.playerId)
+
+  return (
+    <>
+      <Section title="天下形势" note={factions.length + ' 家'}>
+        {factions.map((faction) => {
+          const cities = Object.values(game.cities).filter((city) => city.owner === faction.id)
+          const power = Object.values(game.characters)
+            .filter((character) => character.factionId === faction.id)
+            .reduce((sum, character) => sum + charPower(game, character), 0)
+          return (
+            <div className="faction-row" key={faction.id}>
+              <span className="flag" style={{ background: faction.color }} />
+              <b>{faction.name}</b>
+              <span>
+                {cities.length} 城 · {fmtInt(power)}
+              </span>
+            </div>
+          )
+        })}
+      </Section>
+
+      <Section title="本宗城池" note={owned.length + ' 座'}>
+        {owned.map((city) => (
+          <ListRowCell key={city.id} city={city} game={game} onSelect={() => selectCity(city.id)} />
+        ))}
+      </Section>
+
+      <Section title="府库">
+        <KV k="灵石" v={fmtInt(game.factions[game.playerId].resources.stone)} />
+        <KV k="粮食" v={fmtInt(game.factions[game.playerId].resources.food)} />
+        <KV k="声望" v={fmtInt(game.factions[game.playerId].resources.reputation)} />
+        <KV k="战报" v={game.stats.battles + ' 战 · 取城 ' + game.stats.citiesTaken} />
+        <KV k="破境" v={game.stats.breakthroughs + ' 次 · 失败 ' + game.stats.breakthroughsFailed} />
+      </Section>
+    </>
+  )
+}
+
+function ListRowCell({ city, game, onSelect }: { city: City; game: GameState; onSelect: () => void }) {
+  const economy = cityEconomy(game, city)
+  return (
+    <button type="button" className="unitline clickable" onClick={onSelect}>
+      <span className="ava">{city.name.slice(0, 1)}</span>
+      <span className="nm">{city.name}</span>
+      <span className="rg">{city.level} 级 · {fmtSigned(economy.netStone)}/年</span>
+      <span className="pw">{fmtPct(city.population / economy.popCap)}</span>
+    </button>
+  )
+}
+
+function EventTab({ game }: { game: GameState }) {
+  const logs = [...game.log].slice(-24).reverse()
+  return (
+    <Section title="纪事" note={'共 ' + game.log.length + ' 条'}>
+      {logs.map((entry) => (
+        <div className="listitem" key={entry.id}>
+          <span className={'dot ' + (entry.kind === 'bad' ? 'r' : entry.kind === 'good' ? 'g' : '')} />
+          <span className="txt">
+            {entry.text}
+            <span className="sub">
+              天元{entry.year}年 · 第 {entry.turn} 回合
+            </span>
+          </span>
+        </div>
+      ))}
+    </Section>
+  )
+}
+
+export function RightPanel() {
+  const game = useGameStore((state) => state.game)
+  const ui = useGameStore((state) => state.ui)
+  const setTab = useGameStore((state) => state.setTab)
+  const city = ui.selectedCityId ? game.cities[ui.selectedCityId] : null
+  const character = ui.selectedCharId ? game.characters[ui.selectedCharId] : null
+
+  return (
+    <aside className="right panel scroll">
+      <TabBar tabs={TABS} active={ui.tab} onChange={setTab} />
+      {ui.tab === 'city' ? city ? <CityTab game={game} city={city} /> : <Empty>点击地图上的城池查看详情</Empty> : null}
+      {ui.tab === 'char' ? character ? <CharTab game={game} character={character} /> : <Empty>点击驻军中的修士查看详情</Empty> : null}
+      {ui.tab === 'faction' ? <FactionTab game={game} /> : null}
+      {ui.tab === 'event' ? <EventTab game={game} /> : null}
+    </aside>
+  )
+}
