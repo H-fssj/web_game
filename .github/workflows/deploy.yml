@@ -2,7 +2,7 @@ name: CI & Deploy Pages
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, main]
   pull_request:
   workflow_dispatch:
 
