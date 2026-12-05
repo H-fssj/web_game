@@ -75,7 +75,13 @@ export function deserializeSave(raw: string): LoadResult {
     return invalid('存档缺少必要字段')
   }
 
-  const warnings = repairState(state as unknown as GameState)
+  let warnings: string[]
+  try {
+    warnings = repairState(state as unknown as GameState)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    return invalid('存档内容损坏：' + message)
+  }
   return { ok: true, state: state as unknown as GameState, error: null, warnings }
 }
 

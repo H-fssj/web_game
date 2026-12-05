@@ -51,7 +51,10 @@ function freshGame(seed?: number): GameState {
 function initialGame(): GameState {
   const stored = loadFromStorage()
   if (stored) return stored.state
-  return freshGame()
+  // 首次进入也落一次盘：刷新页面不会换一局
+  const game = freshGame()
+  saveToStorage(game)
+  return game
 }
 
 /** 默认选中玩家山门，右栏一进来就是有内容的城池卡 */
