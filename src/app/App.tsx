@@ -10,6 +10,8 @@ import { CityScreen } from '../ui/screens/CityScreen'
 import { CharacterScreen } from '../ui/screens/CharacterScreen'
 import { BreakthroughScreen } from '../ui/screens/BreakthroughScreen'
 import { AttackScreen } from '../ui/screens/AttackScreen'
+import { CraftScreen } from '../ui/screens/CraftScreen'
+import { DungeonScreen } from '../ui/screens/DungeonScreen'
 import { EndingScreen, HelpScreen, MenuScreen } from '../ui/screens/SystemScreens'
 import { Toast } from '../ui/components/Controls'
 
@@ -56,6 +58,10 @@ export function App() {
       {ui.modal?.kind === 'breakthrough' ? <BreakthroughScreen charId={ui.modal.charId} /> : null}
       {ui.modal?.kind === 'attack' ? (
         <AttackScreen fromCityId={ui.modal.fromCityId} initialTargetId={ui.modal.toCityId} />
+      ) : null}
+      {ui.modal?.kind === 'craft' ? <CraftScreen cityId={ui.modal.cityId} /> : null}
+      {ui.modal?.kind === 'dungeon' ? (
+        <DungeonScreen initialCityId={ui.modal.cityId} initialDungeonId={ui.modal.dungeonId} />
       ) : null}
       {ui.modal?.kind === 'menu' ? <MenuScreen /> : null}
       {ui.modal?.kind === 'help' ? <HelpScreen /> : null}

@@ -167,6 +167,28 @@ export const BUILDINGS: Record<BuildingKey, BuildingDef> = {
     effects: [{ cultPct: 0.3 }],
     desc: '全城修炼 +30%',
   },
+  alchemy: {
+    key: 'alchemy',
+    name: '丹房',
+    glyph: '丹',
+    category: 'mystic',
+    cost: [1200, 2200, 3600],
+    upkeep: [20, 32, 48],
+    buildTurns: [2, 3, 3],
+    effects: [{ cultPct: 0.05 }, { cultPct: 0.08 }, { cultPct: 0.12 }],
+    desc: '炼丹之所：等级决定可炼丹方阶与成品品质（Lv.1 下品丹方，Lv.3 上品丹方）',
+  },
+  forge: {
+    key: 'forge',
+    name: '器坊',
+    glyph: '器',
+    category: 'mystic',
+    cost: [1500, 2600, 4200],
+    upkeep: [24, 38, 55],
+    buildTurns: [2, 3, 3],
+    effects: [{ stoneFlat: 20 }, { stoneFlat: 45 }, { stoneFlat: 80 }],
+    desc: '炼器之所：等级决定可炼图谱阶与成品品质，兼售器收入',
+  },
 }
 
 export const BUILDING_KEYS = Object.keys(BUILDINGS) as BuildingKey[]

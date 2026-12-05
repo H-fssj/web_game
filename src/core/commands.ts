@@ -1,7 +1,7 @@
 /**
  * 命令层 —— UI 只能通过这里改状态。
  *
- * 每个命令：校验 → 在草稿上执行 → 返回新状态。
+ * 每个命令：校验 → 在草稿上执行 → 返回新状态 + 提示消息。
  * 这样撤销/回放/联网都可以在「命令」这一层扩展，UI 不需要知道结算细节。
  */
 import type { Command, CommandResult, GameState, OfficialRole, RealmTier } from './types'
@@ -12,8 +12,11 @@ import { breakthroughPreview, roleRequiredRealm } from './selectors'
 import { addLog } from './sim/log'
 import { endTurn } from './sim/turn'
 import { cancelConstruction, startConstruction } from './sim/build'
-import { attemptBreakthrough } from './sim/cultivation'
+import { attemptBreakthrough, bulkBreakthrough } from './sim/cultivation'
+import { startCityUpgrade } from './sim/cityUpgrade'
 import { dispatchLegion } from './sim/movement'
+import { exploreDungeon } from './sim/dungeon'
+import { buyMaterial, craftItem, equipItem, unequipItem, usePill } from './sim/crafting'
 import { addHistory } from './sim/characters'
 
 const ROLES: OfficialRole[] = ['mayor', 'general', 'sheriff']
@@ -24,23 +27,25 @@ export function applyCommand(state: GameState, command: Command): CommandResult 
   if (state.status !== 'playing' && command.kind !== 'endTurn') return fail('本局已结束')
 
   const draft = cloneState(state)
+  const messages: string[] = []
   try {
-    const error = execute(draft, command)
+    const error = execute(draft, command, messages)
     if (error) return { state, ok: false, error, messages: [] }
-    return { state: draft, ok: true, error: null, messages: [] }
+    return { state: draft, ok: true, error: null, messages }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     return fail('操作失败：' + message)
   }
 }
 
-function execute(state: GameState, command: Command): string | null {
+function execute(state: GameState, command: Command, messages: string[]): string | null {
   const playerId = state.playerId
 
   switch (command.kind) {
     case 'endTurn': {
       if (state.status !== 'playing') return '本局已结束'
-      endTurn(state)
+      const report = endTurn(state)
+      messages.push(...report.messages)
       return null
     }
 
@@ -82,6 +87,12 @@ function execute(state: GameState, command: Command): string | null {
       const city = state.cities[command.cityId]
       if (!city) return '城池不存在'
       return cancelConstruction(state, playerId, city, command.index)
+    }
+
+    case 'upgradeCity': {
+      const city = state.cities[command.cityId]
+      if (!city) return '城池不存在'
+      return startCityUpgrade(state, playerId, city)
     }
 
     case 'setTax': {
@@ -159,7 +170,63 @@ function execute(state: GameState, command: Command): string | null {
       const preview = breakthroughPreview(state, character)
       if (preview.blocked) return preview.blocked
       const outcome = attemptBreakthrough(state, character)
-      return outcome.ok ? null : outcome.error
+      if (!outcome.ok) return outcome.error
+      messages.push(character.name + '：' + outcome.message)
+      return null
+    }
+
+    case 'breakthroughAll': {
+      messages.push(...bulkBreakthrough(state, playerId))
+      return null
+    }
+
+    case 'setAutoBreakthrough': {
+      state.autoBreakthrough = command.enabled
+      addLog(state, '自动突破已' + (command.enabled ? '开启（成功率 ≥20%）' : '关闭'), 'info')
+      return null
+    }
+
+    case 'explore': {
+      const result = exploreDungeon(state, playerId, command.cityId, command.dungeonId, command.charIds)
+      if (!result.ok) return result.error
+      messages.push(result.message)
+      return null
+    }
+
+    case 'craft': {
+      const city = state.cities[command.cityId]
+      if (!city) return '城池不存在'
+      if (city.owner !== playerId) return '不是你的城池'
+      const result = craftItem(state, playerId, city, command.recipeKey)
+      if (result.error) return result.error
+      messages.push(result.message)
+      return null
+    }
+
+    case 'equip': {
+      const character = state.characters[command.charId]
+      if (!character) return '修士不存在'
+      return equipItem(state, playerId, character, command.itemId)
+    }
+
+    case 'unequip': {
+      const character = state.characters[command.charId]
+      if (!character) return '修士不存在'
+      return unequipItem(state, playerId, character, command.slot)
+    }
+
+    case 'usePill': {
+      const character = state.characters[command.charId]
+      if (!character) return '修士不存在'
+      const before = character.exp
+      const error = usePill(state, playerId, character, command.itemId)
+      if (error) return error
+      messages.push(character.name + ' 服丹生效' + (character.exp > before ? '，修为 +' + Math.round(character.exp - before) : ''))
+      return null
+    }
+
+    case 'buyMaterial': {
+      return buyMaterial(state, playerId, command.tier, command.amount)
     }
   }
 }
@@ -169,5 +236,3 @@ function roleName(role: OfficialRole): string {
   if (role === 'general') return '主将'
   return '治安官'
 }
-
-

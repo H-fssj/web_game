@@ -1,9 +1,10 @@
-/** 回合推进：抵达 → 建造 → 经济 → 修行 → AI → 事件 → 胜负 */
+/** 回合推进：抵达 → 城池扩建 → 建造 → 经济 → 修行 → 自动突破 → AI → 事件 → 胜负 */
 import type { GameState } from '../types'
 import { addLog } from './log'
 import { advanceConstruction } from './build'
+import { advanceCityUpgrades } from './cityUpgrade'
 import { settleEconomy } from './economy'
-import { advanceCultivation } from './cultivation'
+import { advanceCultivation, autoBreakthrough, tickBuffs } from './cultivation'
 import { resolveArrivals } from './combat'
 import { runAiFaction } from './ai'
 import { rollRandomEvent } from './events'
@@ -56,9 +57,12 @@ export function endTurn(state: GameState): TurnReport {
   state.turn += 1
 
   messages.push(...resolveArrivals(state))
+  messages.push(...advanceCityUpgrades(state))
   messages.push(...advanceConstruction(state))
   settleEconomy(state)
   advanceCultivation(state)
+  messages.push(...autoBreakthrough(state, state.playerId))
+  tickBuffs(state)
 
   for (const faction of Object.values(state.factions)) {
     if (!faction.alive || !faction.ai) continue

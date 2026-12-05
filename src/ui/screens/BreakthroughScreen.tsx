@@ -92,7 +92,7 @@ export function BreakthroughScreen({ charId }: { charId: string }) {
             <p className="evtext">
               {tribulation ? (
                 <>
-                  {realmLabel(character.realm, character.stage)}已成，{preview.targetLabel}将凝。三道天雷已压至
+                  {realmLabel(character.realm, character.stage)}已成，{preview.targetLabel}在即。三道天雷已压至
                   <em>{city ? city.name : '荒野'}</em>上空，云层翻涌如墨。
                   <br />
                   {guardian ? (

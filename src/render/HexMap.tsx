@@ -22,6 +22,9 @@ const SITE_COLORS: Record<string, string> = {
   jade: '#8a6fb0',
 }
 
+/** 秘境按 1–5 阶由青到赤，与危险度对应 */
+const DUNGEON_TIER_COLORS = ['#5f9f86', '#6a8fb0', '#8a6fb0', '#b07a6f', '#c9492f']
+
 const MIN_ZOOM = 0.75
 const MAX_ZOOM = 4
 
@@ -63,9 +66,10 @@ export interface HexMapProps {
   game: GameState
   selectedCityId: string | null
   onSelectCity: (cityId: string | null) => void
+  onSelectDungeon?: (dungeonId: string) => void
 }
 
-export function HexMap({ game, selectedCityId, onSelectCity }: HexMapProps) {
+export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: HexMapProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const [box, setBox] = useState({ width: 900, height: 620 })
   const [camera, setCamera] = useState({ cx: -1, cy: -1, zoom: 1 })
@@ -261,6 +265,43 @@ export function HexMap({ game, selectedCityId, onSelectCity }: HexMapProps) {
                   stroke="rgba(5,9,7,.8)"
                   strokeWidth={1}
                 />
+              </g>
+            )
+          })}
+        </g>
+
+        <g className="map-dungeons">
+          {Object.values(game.dungeons).map((dungeon) => {
+            const p = point(dungeon.hex.c, dungeon.hex.r)
+            const size = Math.max(5, R * 0.26)
+            const color = DUNGEON_TIER_COLORS[dungeon.tier - 1] ?? '#8a6fb0'
+            return (
+              <g
+                key={dungeon.id}
+                className="dungeon-node"
+                style={{ cursor: onSelectDungeon ? 'pointer' : 'default' }}
+                onClick={(event) => {
+                  if (!onSelectDungeon) return
+                  event.stopPropagation()
+                  onSelectDungeon(dungeon.id)
+                }}
+              >
+                <title>
+                  {dungeon.name + ' · ' + dungeon.tier + ' 阶秘境' + (dungeon.cooldownUntilTurn > game.turn ? ' · 冷却中' : '')}
+                </title>
+                <circle cx={p.x} cy={p.y} r={size * 1.5} fill="rgba(5,9,7,.55)" stroke={color} strokeWidth={1} opacity={0.9} />
+                <polygon
+                  points={
+                    p.x + ',' + (p.y - size) + ' ' + (p.x + size) + ',' + p.y + ' ' + p.x + ',' + (p.y + size) + ' ' + (p.x - size) + ',' + p.y
+                  }
+                  fill="none"
+                  stroke={color}
+                  strokeWidth={1.4}
+                  opacity={0.95}
+                />
+                <text x={p.x} y={p.y + size * 0.34} textAnchor="middle" fontSize={Math.max(6, size * 0.8)} fill={color}>
+                  {dungeon.tier}
+                </text>
               </g>
             )
           })}

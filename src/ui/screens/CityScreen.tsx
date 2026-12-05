@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { useGameStore } from '../../store/gameStore'
 import type { BuildingKey, City, GameState, OfficialRole } from '../../core/types'
-import { buildOption, charPower, cityDefensePower, cityEconomy, officialCandidates, usedSlots } from '../../core/selectors'
+import { buildOption, charPower, cityDefensePower, cityEconomy, cityUpgradeOption, officialCandidates, usedSlots } from '../../core/selectors'
 import { BUILDINGS, BUILDING_KEYS, buildingMaxLevel } from '../../core/data/buildings'
 import { CITY_LEVELS } from '../../core/data/cityLevels'
 import { realmLabel } from '../../core/data/realms'
@@ -95,6 +95,7 @@ export function CityScreen({ cityId }: { cityId: string }) {
   const freeSlots = Math.max(0, level.slots - usedSlots(city))
   const offers = game.offers.filter((offer) => offer.cityId === city.id)
   const canBuild = isOwn && city.queue.length < 2
+  const upgrade = cityUpgradeOption(game, city)
 
   return (
     <Sheet
@@ -143,6 +144,51 @@ export function CityScreen({ cityId }: { cityId: string }) {
           </div>
 
           <div style={{ marginTop: 14, fontSize: 11, lineHeight: 1.9, color: 'var(--muted)' }}>{city.flavor}</div>
+
+          <h3 className="sub" style={{ marginTop: 16 }}>
+            城池扩建
+            <small>
+              {level.name}
+              {upgrade.nextLevel ? ' → ' + upgrade.nextName : ' · 已至王城'}
+            </small>
+          </h3>
+          <div className="queue-item">
+            <div className="row">
+              <span>
+                {upgrade.nextLevel ? '扩建为' + upgrade.nextName : '已是最高等级'}
+              </span>
+              <span className="num">{upgrade.nextLevel ? fmtInt(upgrade.cost) + ' 灵石' : '—'}</span>
+            </div>
+            <Bar thin value={city.upgrade ? 1 - city.upgrade.remainingTurns / Math.max(1, city.upgrade.totalTurns) : 0} />
+            <div style={{ fontSize: 10, color: 'var(--muted)', lineHeight: 1.8 }}>
+              人口 {Math.round(upgrade.popRatio * 100)}%（需 25%） · 忠诚 {Math.round(city.loyalty)}（需 50） · 工期 {upgrade.turns} 回合
+              <br />
+              升级收益：人口上限 {fmtInt(level.popCap)} → {upgrade.nextLevel ? fmtInt(CITY_LEVELS[upgrade.nextLevel].popCap) : fmtInt(level.popCap)}，
+              槽位 {level.slots} → {upgrade.nextLevel ? CITY_LEVELS[upgrade.nextLevel].slots : level.slots}，
+              城防 {level.defense.toFixed(1)} → {upgrade.nextLevel ? CITY_LEVELS[upgrade.nextLevel].defense.toFixed(1) : level.defense.toFixed(1)}
+            </div>
+            {city.upgrade ? (
+              <div style={{ marginTop: 8 }}>
+                <Bar thin value={1 - city.upgrade.remainingTurns / Math.max(1, city.upgrade.totalTurns)} tone="gold" />
+                <div style={{ fontSize: 11, color: 'var(--gold)', fontFamily: 'var(--font-num)' }}>
+                  扩建中 · 剩余 {city.upgrade.remainingTurns} 回合
+                </div>
+              </div>
+            ) : (
+              <Btn
+                size="sm"
+                tone="gold"
+                disabled={!isOwn || !!upgrade.reason}
+                title={upgrade.reason ?? ''}
+                onClick={() => dispatch({ kind: 'upgradeCity', cityId: city.id })}
+              >
+                扩建（{upgrade.turns} 回合）
+              </Btn>
+            )}
+            {isOwn && upgrade.reason && !city.upgrade ? (
+              <div style={{ marginTop: 6, fontSize: 10, color: 'var(--danger)' }}>{upgrade.reason}</div>
+            ) : null}
+          </div>
 
           <h3 className="sub" style={{ marginTop: 16 }}>
             城池特性
@@ -229,6 +275,31 @@ export function CityScreen({ cityId }: { cityId: string }) {
               ) : null}
             </div>
           ))}
+
+          <h3 className="sub" style={{ marginTop: 18 }}>
+            作坊与秘境
+          </h3>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Btn
+              size="sm"
+              disabled={!isOwn || !(city.buildings.alchemy ?? 0)}
+              title={city.buildings.alchemy ? '炼制丹药' : '需先建造丹房'}
+              onClick={() => openModal({ kind: 'craft', cityId: city.id })}
+            >
+              丹房 · 炼丹{city.buildings.alchemy ? ' Lv.' + city.buildings.alchemy : '（未建）'}
+            </Btn>
+            <Btn
+              size="sm"
+              disabled={!isOwn || !(city.buildings.forge ?? 0)}
+              title={city.buildings.forge ? '炼制武器 / 护甲 / 饰品' : '需先建造器坊'}
+              onClick={() => openModal({ kind: 'craft', cityId: city.id })}
+            >
+              器坊 · 炼器{city.buildings.forge ? ' Lv.' + city.buildings.forge : '（未建）'}
+            </Btn>
+            <Btn size="sm" tone="dim" disabled={!isOwn} onClick={() => openModal({ kind: 'dungeon', cityId: city.id })}>
+              秘境 · 派遣弟子
+            </Btn>
+          </div>
 
           <h3 className="sub" style={{ marginTop: 18 }}>
             城池产出

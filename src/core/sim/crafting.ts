@@ -1,0 +1,178 @@
+/** 炼丹、炼器、装备、丹药服用、坊市收购材料 */
+import type { Character, City, EquipSlot, FactionId, GameState, Item, ItemQuality } from '../types'
+import { QUALITY_WEIGHTS, materialName, materialPrice, qualityName, recipeOf } from '../data/items'
+import { stageExpNeed } from '../data/realms'
+import { craftOption, itemDisplayName, itemEffectOf, itemOf, marketLevel } from '../selectors'
+import { makeId } from '../state'
+import { pickWeighted } from '../rng'
+import { fmtInt } from '../format'
+import { addLog } from './log'
+import { addHistory } from './characters'
+
+export interface CraftResult {
+  item: Item | null
+  error: string | null
+  message: string
+}
+
+/** 炼制：校验条件 → 扣灵石与材料 → 按作坊等级掷品质 → 入府库 */
+export function craftItem(
+  state: GameState,
+  factionId: FactionId,
+  city: City,
+  recipeKey: string,
+): CraftResult {
+  const fail = (error: string): CraftResult => ({ item: null, error, message: error })
+  if (city.owner !== factionId) return fail('不是你的城池')
+  const option = craftOption(state, city, recipeKey)
+  if (!option) return fail('没有这个配方')
+  if (option.reason) return fail(option.reason)
+  const faction = state.factions[factionId]
+  if (!faction) return fail('势力不存在')
+  const recipe = option.recipe
+  if (faction.resources.stone < recipe.stone) return fail('灵石不足')
+  for (const [tier, need] of Object.entries(recipe.materials)) {
+    if ((faction.resources.materials[Number(tier)] ?? 0) < need) return fail(materialName(Number(tier)) + '不足')
+  }
+
+  faction.resources.stone -= recipe.stone
+  for (const [tier, need] of Object.entries(recipe.materials)) {
+    const key = Number(tier)
+    faction.resources.materials[key] = (faction.resources.materials[key] ?? 0) - need
+  }
+
+  const weights = QUALITY_WEIGHTS[Math.min(3, option.buildingLevel)] ?? QUALITY_WEIGHTS[1]
+  const quality = pickWeighted(
+    state,
+    weights.map((weight, index) => ({ item: index as ItemQuality, weight })),
+  )
+  const item: Item = {
+    id: makeId(state, 'item'),
+    factionId,
+    recipeKey: recipe.key,
+    quality,
+    craftedTurn: state.turn,
+  }
+  state.items[item.id] = item
+  faction.inventory.push(item.id)
+  state.stats.itemsCrafted += 1
+  const name = itemDisplayName(item)
+  const message = city.name + ' 炼成「' + name + '」'
+  addLog(state, message, 'good')
+  return { item, error: null, message }
+}
+
+export function equipItem(
+  state: GameState,
+  factionId: FactionId,
+  character: Character,
+  itemId: string,
+): string | null {
+  if (character.factionId !== factionId) return '不是本宗修士'
+  const item = itemOf(state, itemId)
+  if (!item || item.factionId !== factionId) return '府库中没有这件物品'
+  const faction = state.factions[factionId]
+  if (!faction || !faction.inventory.includes(itemId)) return '该物品不在府库中'
+  const recipe = recipeOf(item.recipeKey)
+  if (!recipe) return '图谱失传，无法装备'
+  if (recipe.kind === 'pill') return '丹药不可装备'
+  const slot = recipe.kind as EquipSlot
+  const current = character.equipment[slot]
+  if (current) {
+    const old = state.items[current]
+    if (old) faction.inventory.push(current)
+  }
+  faction.inventory = faction.inventory.filter((id) => id !== itemId)
+  character.equipment[slot] = itemId
+  const name = itemDisplayName(item)
+  addHistory(state, character, '装备 · ' + name)
+  addLog(state, character.name + ' 装备「' + name + '」。', 'info')
+  return null
+}
+
+export function unequipItem(
+  state: GameState,
+  factionId: FactionId,
+  character: Character,
+  slot: EquipSlot,
+): string | null {
+  if (character.factionId !== factionId) return '不是本宗修士'
+  const itemId = character.equipment[slot]
+  if (!itemId) return '该部位没有装备'
+  const faction = state.factions[factionId]
+  const item = state.items[itemId]
+  if (item) faction?.inventory.push(itemId)
+  delete character.equipment[slot]
+  if (item) addLog(state, character.name + ' 卸下「' + itemDisplayName(item) + '」。', 'info')
+  return null
+}
+
+export function usePill(
+  state: GameState,
+  factionId: FactionId,
+  character: Character,
+  itemId: string,
+): string | null {
+  if (character.factionId !== factionId) return '不是本宗修士'
+  const item = itemOf(state, itemId)
+  const faction = state.factions[factionId]
+  if (!item || item.factionId !== factionId) return '府库中没有这枚丹药'
+  if (!faction || !faction.inventory.includes(itemId)) return '该丹药不在府库中'
+  const recipe = recipeOf(item.recipeKey)
+  if (!recipe) return '丹方失传，无法服用'
+  if (recipe.kind !== 'pill') return '装备不能服用'
+  const effect = itemEffectOf(item)
+  const name = itemDisplayName(item)
+
+  if (effect.exp) {
+    const need = stageExpNeed(character.realm, character.stage)
+    character.exp = Math.min(need, character.exp + effect.exp)
+  }
+  if (effect.heal) character.injuredUntilTurn = 0
+  if (effect.loyalty) character.loyalty = Math.min(120, character.loyalty + effect.loyalty)
+  if (effect.buffTurns) {
+    character.buffs.push({
+      label: name,
+      powerPct: effect.powerPct ?? 0,
+      cultPct: effect.cultPct ?? 0,
+      breakBonus: effect.breakBonus ?? 0,
+      untilTurn: state.turn + effect.buffTurns,
+    })
+  } else {
+    character.bonus.powerPct += effect.powerPct ?? 0
+    character.bonus.cultPct += effect.cultPct ?? 0
+    character.bonus.breakBonus += effect.breakBonus ?? 0
+    character.bonus.lifespan += effect.lifespan ?? 0
+  }
+
+  faction.inventory = faction.inventory.filter((id) => id !== itemId)
+  delete state.items[itemId]
+  addHistory(state, character, '服丹 · ' + name)
+  addLog(state, character.name + ' 服下「' + name + '」。', 'cult')
+  return null
+}
+
+/** 坊市收购材料：集市 ≥1 级，按阶定价 */
+export function buyMaterial(
+  state: GameState,
+  factionId: FactionId,
+  tier: number,
+  amount: number,
+): string | null {
+  if (!Number.isInteger(amount) || amount <= 0 || amount > 99) return '数量不合法'
+  const price = materialPrice(tier)
+  if (price <= 0) return '没有这一阶材料'
+  if (marketLevel(state, factionId) < 1) return '需要至少一座集市（Lv.1）'
+  const faction = state.factions[factionId]
+  if (!faction) return '势力不存在'
+  const total = price * amount
+  if (faction.resources.stone < total) return '灵石不足，需要 ' + fmtInt(total)
+  faction.resources.stone -= total
+  faction.resources.materials[tier] = (faction.resources.materials[tier] ?? 0) + amount
+  addLog(state, '坊市购入 ' + materialName(tier) + ' ' + amount + ' 份，耗灵石 ' + fmtInt(total) + '。', 'info')
+  return null
+}
+
+export function qualityLabel(quality: ItemQuality): string {
+  return qualityName(quality)
+}

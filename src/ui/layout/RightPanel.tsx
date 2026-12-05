@@ -3,6 +3,7 @@ import { useGameStore, type RightTab } from '../../store/gameStore'
 import type { Character, City, GameState } from '../../core/types'
 import {
   breakthroughPreview,
+  charLifespan,
   charPower,
   cityDefensePower,
   cityEconomy,
@@ -10,7 +11,7 @@ import {
   factionColor,
   factionName,
 } from '../../core/selectors'
-import { REALMS, realmLabel } from '../../core/data/realms'
+import { realmLabel } from '../../core/data/realms'
 import { COMPREHENSIONS, ROOTS, TRAITS } from '../../core/data/attributes'
 import { BUILDINGS } from '../../core/data/buildings'
 import { CITY_LEVELS } from '../../core/data/cityLevels'
@@ -156,7 +157,7 @@ function CharTab({ game, character }: { game: GameState; character: Character })
           <div className="a">
             <div className="k">寿元</div>
             <div className="v">
-              {character.age} / {REALMS[character.realm].lifespan}
+              {character.age} / {charLifespan(game, character)}
             </div>
           </div>
           <div className="a">

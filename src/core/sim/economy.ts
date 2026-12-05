@@ -72,6 +72,7 @@ function checkRebellion(state: GameState, city: City): void {
   city.loyalty = 30
   city.officials = { mayor: null, general: null, sheriff: null }
   city.queue = []
+  city.upgrade = null
   city.garrison.militia = Math.max(50, Math.round(city.garrison.militia * 0.5))
 }
 

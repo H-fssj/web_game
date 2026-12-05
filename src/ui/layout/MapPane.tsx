@@ -10,6 +10,7 @@ export function MapPane() {
   const game = useGameStore((state) => state.game)
   const ui = useGameStore((state) => state.ui)
   const selectCity = useGameStore((state) => state.selectCity)
+  const openModal = useGameStore((state) => state.openModal)
   const selected = ui.selectedCityId ? game.cities[ui.selectedCityId] : null
   const season = SEASONS[(game.turn - 1) % 4]
 
@@ -23,7 +24,14 @@ export function MapPane() {
         <span className="season">灵气 浓郁 · {season}风</span>
       </div>
 
-      <HexMap game={game} selectedCityId={ui.selectedCityId} onSelectCity={selectCity} />
+      <HexMap
+        game={game}
+        selectedCityId={ui.selectedCityId}
+        onSelectCity={selectCity}
+        onSelectDungeon={(dungeonId) =>
+          openModal({ kind: 'dungeon', cityId: ui.selectedCityId ?? undefined, dungeonId })
+        }
+      />
 
       <div className="compass">
         <span>北</span>

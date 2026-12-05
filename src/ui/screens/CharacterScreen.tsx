@@ -1,9 +1,19 @@
 /** 修士档案：对应效果图 03_char */
 import { useGameStore } from '../../store/gameStore'
 import type { GameState } from '../../core/types'
-import { breakthroughPreview, charPower, cultivationPreview, findGuardian } from '../../core/selectors'
+import {
+  breakthroughPreview,
+  charLifespan,
+  charPower,
+  cultivationPreview,
+  EQUIP_SLOTS,
+  findGuardian,
+  itemDisplayName,
+  itemEffectOf,
+} from '../../core/selectors'
 import { REALMS, realmLabel } from '../../core/data/realms'
 import { COMPREHENSIONS, ROOTS, TRAITS } from '../../core/data/attributes'
+import { SLOT_NAMES, describeEffect, recipeOf } from '../../core/data/items'
 import { charactersInCity } from '../../core/state'
 import { fmtInt, fmtPct, fmtSignedPct } from '../../core/format'
 import { Bar, Empty, KV, Section, Tag, UnitLine } from '../components/Basics'
@@ -38,6 +48,16 @@ export function CharacterScreen({ charId }: { charId: string }) {
   const totalBonus = cultivation.sources.reduce((sum, source) => sum + source.pct, 0)
   const faction = character.factionId ? game.factions[character.factionId] : null
   const innerDemon = character.traits.includes('inner_demon')
+  const lifespan = charLifespan(game, character)
+  const inventory = faction
+    ? faction.inventory.map((id) => game.items[id]).filter((item): item is NonNullable<typeof item> => !!item)
+    : []
+  const gearItems = inventory.filter((item) => {
+    const recipe = recipeOf(item.recipeKey)
+    return !!recipe && recipe.kind !== 'pill'
+  })
+  const pillItems = inventory.filter((item) => recipeOf(item.recipeKey)?.kind === 'pill')
+  const activeBuffs = character.buffs.filter((buff) => buff.untilTurn > game.turn)
 
   return (
     <Sheet
@@ -66,7 +86,7 @@ export function CharacterScreen({ charId }: { charId: string }) {
 
           <div style={{ marginTop: 16, width: '100%', borderTop: '1px solid rgba(255,255,255,.06)', paddingTop: 12 }}>
             <KV k="境界" v={realmLabel(character.realm, character.stage)} tone="gold" />
-            <KV k="寿元" v={character.age + ' / ' + REALMS[character.realm].lifespan} />
+            <KV k="寿元" v={character.age + ' / ' + lifespan} />
             <KV k="忠诚" v={Math.round(character.loyalty) + ' / 120'} />
             <KV k="道心" v={character.traits.includes('sword_heart') ? '剑心通明' : character.traits.includes('dao_firm') ? '道心坚定' : '未定'} />
             <KV k="心魔" v={innerDemon ? '未除 · 突破 -8%' : '无'} tone={innerDemon ? 'down' : undefined} />
@@ -92,7 +112,7 @@ export function CharacterScreen({ charId }: { charId: string }) {
               <div className="a">
                 <div className="k">寿元</div>
                 <div className="v">
-                  {character.age} / {REALMS[character.realm].lifespan}
+                  {character.age} / {lifespan}
                 </div>
               </div>
               <div className="a">
@@ -127,6 +147,60 @@ export function CharacterScreen({ charId }: { charId: string }) {
                   </Tag>
                 ))}
               </div>
+            </div>
+
+            <div style={{ marginTop: 16 }}>
+              <h3 className="sub">
+                法宝与丹药
+                <small>{faction ? '府库 ' + faction.inventory.length + ' 件' : '无宗门'}</small>
+              </h3>
+              <div className="gear-slots">
+                {EQUIP_SLOTS.map((slot) => {
+                  const item = character.equipment[slot] ? game.items[character.equipment[slot] as string] : null
+                  return (
+                    <div className={'gear-slot' + (item ? ' on' : '')} key={slot}>
+                      <span className="k">{SLOT_NAMES[slot]}</span>
+                      <span className="v">{item ? itemDisplayName(item) : '空'}</span>
+                      <span className="d">{item ? describeEffect(itemEffectOf(item)) : '未装备'}</span>
+                      {item ? (
+                        <Btn size="sm" tone="dim" onClick={() => dispatch({ kind: 'unequip', charId: character.id, slot })}>
+                          卸下
+                        </Btn>
+                      ) : null}
+                    </div>
+                  )
+                })}
+              </div>
+
+              {activeBuffs.length > 0 ? (
+                <div className="tags" style={{ marginTop: 8 }}>
+                  {activeBuffs.map((buff, index) => (
+                    <Tag key={index} tone="gold" title={'剩余 ' + (buff.untilTurn - game.turn) + ' 回合'}>
+                      {buff.label} · 突破 +{buff.breakBonus}%
+                    </Tag>
+                  ))}
+                </div>
+              ) : null}
+
+              {gearItems.length === 0 && pillItems.length === 0 ? <Empty>府库空置（去丹房 / 器坊炼制，或闯秘境）</Empty> : null}
+              {gearItems.map((item) => (
+                <div className="gear-row" key={item.id}>
+                  <span className="nm">{itemDisplayName(item)}</span>
+                  <span className="eff">{describeEffect(itemEffectOf(item))}</span>
+                  <Btn size="sm" tone="gold" onClick={() => dispatch({ kind: 'equip', charId: character.id, itemId: item.id })}>
+                    装备
+                  </Btn>
+                </div>
+              ))}
+              {pillItems.map((item) => (
+                <div className="gear-row" key={item.id}>
+                  <span className="nm">{itemDisplayName(item)}</span>
+                  <span className="eff">{describeEffect(itemEffectOf(item))}</span>
+                  <Btn size="sm" tone="gold" onClick={() => dispatch({ kind: 'usePill', charId: character.id, itemId: item.id })}>
+                    服用
+                  </Btn>
+                </div>
+              ))}
             </div>
 
             <div className="breakbox">
@@ -182,6 +256,18 @@ export function CharacterScreen({ charId }: { charId: string }) {
               </div>
               {breakthrough.blocked ? (
                 <div style={{ marginTop: 8, fontSize: 10, color: 'var(--danger)' }}>{breakthrough.blocked}</div>
+              ) : null}
+              {breakthrough.autoEligible ? (
+                <div style={{ marginTop: 8, fontSize: 10, color: breakthrough.tribulation ? 'var(--danger)' : 'var(--jade)' }}>
+                  {breakthrough.tribulation
+                    ? '成功率 ≥20%：回合结束将自动渡劫（失败 50% 身死）。不想冒险请先关闭自动突破。'
+                    : '成功率 ≥20%：回合结束时将自动突破（可在菜单关闭自动突破）。'}
+                </div>
+              ) : null}
+              {breakthrough.manualOnly ? (
+                <div style={{ marginTop: 8, fontSize: 10, color: 'var(--danger)' }}>
+                  成功率低于 20%：需你手动突破（点上方按钮，或用左栏「一键突破」）。
+                </div>
               ) : null}
             </div>
           </div>

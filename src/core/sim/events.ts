@@ -1,9 +1,11 @@
 /** 随机事件结算（仅玩家）。事件数据在 data/events.ts，这里只负责按效果类型应用。 */
-import type { City, Faction, GameState } from '../types'
+import type { City, Faction, GameState, ItemQuality } from '../types'
 import { EVENTS, type EventDef } from '../data/events'
+import { QUALITY_WEIGHTS, RECIPES } from '../data/items'
 import { chance, pickOne, pickWeighted, randInt } from '../rng'
 import { createCharacter, makeId } from '../state'
 import { stageExpNeed } from '../data/realms'
+import { itemDisplayName } from '../selectors'
 import { fmtSigned, fmtSignedPct } from '../format'
 import { addLog } from './log'
 import { MAX_OFFERS, OFFER_COST } from './economy'
@@ -104,6 +106,27 @@ function applyEvent(state: GameState, def: EventDef, faction: Faction): string[]
           cost: OFFER_COST,
         })
         summary.push('新弟子候选')
+        break
+      }
+      case 'item': {
+        const pool = RECIPES.filter((recipe) => recipe.tier <= effect.maxTier)
+        if (pool.length === 0) break
+        const recipe = pickOne(state, pool)
+        const weights = QUALITY_WEIGHTS[Math.min(3, effect.maxTier)] ?? QUALITY_WEIGHTS[1]
+        const quality = pickWeighted(
+          state,
+          weights.map((weight, index) => ({ item: index as ItemQuality, weight })),
+        )
+        const itemId = makeId(state, 'item')
+        state.items[itemId] = {
+          id: itemId,
+          factionId: faction.id,
+          recipeKey: recipe.key,
+          quality,
+          craftedTurn: state.turn,
+        }
+        faction.inventory.push(itemId)
+        summary.push('「' + itemDisplayName(state.items[itemId]) + '」')
         break
       }
     }

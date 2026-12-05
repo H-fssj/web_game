@@ -5,7 +5,7 @@
  * core 保持纯函数，store 只负责「替换状态、存档、提示」。
  */
 import { create } from 'zustand'
-import type { CharId, CityId, Command, GameState } from '../core/types'
+import type { CharId, CityId, Command, CommandResult, GameState } from '../core/types'
 import { applyCommand } from '../core/commands'
 import { createInitialState } from '../core/state'
 import { hashSeed } from '../core/rng'
@@ -18,6 +18,8 @@ export type ModalState =
   | { kind: 'character'; charId: CharId }
   | { kind: 'breakthrough'; charId: CharId }
   | { kind: 'attack'; fromCityId: CityId; toCityId?: CityId }
+  | { kind: 'craft'; cityId: CityId }
+  | { kind: 'dungeon'; cityId?: CityId; dungeonId?: string }
   | { kind: 'menu' }
   | { kind: 'help' }
   | null
@@ -34,6 +36,8 @@ export interface GameStore {
   game: GameState
   ui: UiState
   dispatch: (command: Command) => boolean
+  /** 同 dispatch，但把消息也返回给调用方（秘境、炼制结果等） */
+  dispatchWithResult: (command: Command) => CommandResult
   selectCity: (id: CityId | null) => void
   selectCharacter: (id: CharId | null) => void
   setTab: (tab: RightTab) => void
@@ -79,19 +83,26 @@ export const useGameStore = create<GameStore>((set, get) => ({
   game: startGame,
   ui: initialUi(startGame),
 
-  dispatch: (command) => {
+  dispatch: (command) => get().dispatchWithResult(command).ok,
+
+  dispatchWithResult: (command) => {
     const current = get().game
     const result = applyCommand(current, command)
     if (!result.ok) {
       get().notify(result.error ?? '操作失败', 'error')
-      return false
+      return result
     }
     set({ game: result.state })
     saveToStorage(result.state)
     if (command.kind === 'endTurn' && result.state.status !== 'playing') {
       set((state) => ({ ui: { ...state.ui, modal: null } }))
     }
-    return true
+    // 回合结算的日志已经进纪事，不再用 Toast 刷屏；主动操作则给一句结果
+    if (command.kind !== 'endTurn' && result.messages.length > 0) {
+      const text = result.messages.slice(0, 4).join('；')
+      get().notify(text.length > 160 ? text.slice(0, 157) + '…' : text, 'info')
+    }
+    return result
   },
 
   selectCity: (id) =>

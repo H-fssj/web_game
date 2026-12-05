@@ -18,9 +18,18 @@ export function TopBar() {
   const tiers = Object.keys(materials)
     .map(Number)
     .filter((tier) => (materials[tier] ?? 0) > 0)
-    .sort((a, b) => b - a)
-  const topTier = tiers[0]
-  const materialLabel = topTier ? topTier + '阶 ×' + fmtInt(materials[topTier] ?? 0) : '—'
+    .sort((a, b) => a - b)
+  const materialLabel =
+    tiers.length === 0
+      ? '—'
+      : tiers
+          .slice(-3)
+          .map((tier) => tier + '阶×' + fmtInt(materials[tier] ?? 0))
+          .join(' ')
+  const materialTitle =
+    '材料（按阶）：' +
+    (tiers.length > 0 ? tiers.map((tier) => tier + '阶 ' + fmtInt(materials[tier] ?? 0)).join(' / ') : '暂无') +
+    '。用于突破、炼丹、炼器；可在坊市购买或闯秘境获取。'
 
   return (
     <header className="topbar">
@@ -51,17 +60,22 @@ export function TopBar() {
           <b>{fmtCompact(summary.population)}</b>
           <em>+2.0%/年</em>
         </div>
-        <div className="chip" title="材料：突破所需，按阶区分">
+        <div className="chip" title={materialTitle}>
           <i className="ic red" />
           <span className="k">材料</span>
           <b>{materialLabel}</b>
+        </div>
+        <div className="chip" title="府库：成品丹药与法宝，在修士档案里装备或服用">
+          <i className="ic blue" />
+          <span className="k">府库</span>
+          <b>{player.inventory.length} 件</b>
         </div>
       </div>
 
       <div className="spacer" />
 
       <div className="victory">
-        <span className="vtag locked" title="九仙降世：v0.2 开放">
+        <span className="vtag locked" title="九仙降世：v0.3 开放">
           九仙 <b>0/9</b>
         </span>
         <span className="vtag" title="统一全部城池即胜利">
@@ -69,7 +83,7 @@ export function TopBar() {
             {victory.conquest.current}/{victory.conquest.total}
           </b>
         </span>
-        <span className="vtag locked" title="邪祭圣器：v0.2 开放">
+        <span className="vtag locked" title="邪祭圣器：v0.3 开放">
           邪祭 <b>0/3</b>
         </span>
       </div>

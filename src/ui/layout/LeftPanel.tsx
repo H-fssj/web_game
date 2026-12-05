@@ -1,14 +1,23 @@
-/** 左栏：势力概览、胜利进度、待决事务、诸方势力、宗门状态 */
+/** 左栏：势力概览、胜利进度、突破待办、待决事务、秘境、诸方势力、宗门状态 */
 import { useGameStore } from '../../store/gameStore'
-import { charPower, factionSummary, victoryProgress } from '../../core/selectors'
-import { REALMS } from '../../core/data/realms'
+import {
+  autoBreakthroughList,
+  charPower,
+  dungeonPreview,
+  factionSummary,
+  manualBreakthroughList,
+  victoryProgress,
+} from '../../core/selectors'
+import { REALMS, realmLabel } from '../../core/data/realms'
 import { fmtInt, fmtSigned } from '../../core/format'
 import { Bar, Empty, KV, ListRow, Section } from '../components/Basics'
+import { Btn } from '../components/Controls'
 
 export function LeftPanel() {
   const game = useGameStore((state) => state.game)
   const openModal = useGameStore((state) => state.openModal)
   const selectCity = useGameStore((state) => state.selectCity)
+  const dispatch = useGameStore((state) => state.dispatch)
 
   const playerId = game.playerId
   const summary = factionSummary(game, playerId)
@@ -20,6 +29,11 @@ export function LeftPanel() {
   const legions = Object.values(game.legions).filter((legion) => legion.factionId === playerId)
   const todoCount = game.offers.length + buildOrders.length + legions.length
 
+  const manual = manualBreakthroughList(game, playerId)
+  const auto = autoBreakthroughList(game, playerId)
+  const autoCount = game.autoBreakthrough ? auto.length : 0
+  const upgrades = ownedCities.filter((city) => city.upgrade)
+
   const factions = Object.values(game.factions)
   const neutralCities = Object.values(game.cities).filter((city) => !city.owner).length
   const capital = ownedCities.find((city) => city.isCapital) ?? ownedCities[0] ?? null
@@ -28,6 +42,12 @@ export function LeftPanel() {
   const avgLoyalty = characters.length
     ? Math.round(characters.reduce((sum, character) => sum + character.loyalty, 0) / characters.length)
     : 0
+  const dungeons = capital
+    ? Object.values(game.dungeons)
+        .map((dungeon) => dungeonPreview(game, dungeon, capital))
+        .sort((a, b) => a.distance - b.distance)
+        .slice(0, 3)
+    : []
 
   return (
     <aside className="left panel scroll">
@@ -40,11 +60,11 @@ export function LeftPanel() {
       </Section>
 
       <Section title="胜利进度">
-        <KV k="九仙降世" v="0 / 9" title="v0.2 开放" />
+        <KV k="九仙降世" v="0 / 9" title="v0.3 开放" />
         <Bar value={0} tone="gold" />
         <KV k="统一征服" v={victory.conquest.current + ' / ' + victory.conquest.total} />
         <Bar value={victory.conquest.current / victory.conquest.total} />
-        <KV k="邪祭圣器" v="0 / 3" title="v0.2 开放" />
+        <KV k="邪祭圣器" v="0 / 3" title="v0.3 开放" />
         <Bar value={0} tone="red" />
       </Section>
 
@@ -81,6 +101,77 @@ export function LeftPanel() {
             onClick={() => selectCity(legion.fromCityId)}
           />
         ))}
+        {upgrades.slice(0, 2).map((city) => (
+          <ListRow
+            key={'up-' + city.id}
+            title={city.name + ' · 扩建中'}
+            sub={'剩余 ' + (city.upgrade?.remainingTurns ?? 0) + ' 回合'}
+            onClick={() => openModal({ kind: 'city', cityId: city.id })}
+          />
+        ))}
+      </Section>
+
+      <Section title="突破待办" note={manual.length + autoCount + ' 人'}>
+        <KV k="自动突破" v={game.autoBreakthrough ? '开启 · ≥20%' : '已关闭'} tone={game.autoBreakthrough ? 'up' : 'down'} />
+        <KV k="待自动" v={autoCount + ' 人'} />
+        <KV k="待手动" v={manual.length + ' 人'} tone={manual.length > 0 ? 'gold' : undefined} />
+        {manual.length === 0 && autoCount === 0 ? <Empty>暂无修为圆满的弟子</Empty> : null}
+        {manual.slice(0, 3).map((entry) => (
+          <ListRow
+            key={entry.character.id}
+            dot="r"
+            title={entry.character.name}
+            sub={
+              realmLabel(entry.character.realm, entry.character.stage) +
+              ' · 成功率 ' +
+              Math.round(entry.preview.chance * 100) +
+              '%（低于 20%，需手动）'
+            }
+            onClick={() => openModal({ kind: 'character', charId: entry.character.id })}
+          />
+        ))}
+        <div className="btnrow" style={{ padding: '8px 0 0' }}>
+          <Btn
+            tone="gold"
+            disabled={manual.length + autoCount === 0}
+            title="对本宗所有修为圆满且条件满足的弟子逐个判定突破（含成功率低于 20% 者）"
+            onClick={() => dispatch({ kind: 'breakthroughAll' })}
+          >
+            一键突破（{manual.length + autoCount} 人）
+          </Btn>
+        </div>
+        {game.autoBreakthrough ? (
+          <div style={{ marginTop: 8, fontSize: 10, color: 'var(--muted)', lineHeight: 1.7 }}>
+            回合结算时，成功率 ≥20% 的弟子自动突破；低于 20% 的留给你决定。
+          </div>
+        ) : (
+          <div style={{ marginTop: 8, fontSize: 10, color: 'var(--muted)', lineHeight: 1.7 }}>
+            自动突破已关闭：所有圆满弟子都要手动处理（可在菜单重新开启）。
+          </div>
+        )}
+      </Section>
+
+      <Section title="秘境" note={dungeons.length + ' 处'}>
+        {dungeons.length === 0 ? <Empty>暂无可用秘境</Empty> : null}
+        {dungeons.map((preview) => (
+          <ListRow
+            key={preview.dungeon.id}
+            dot={preview.reason ? '' : 'g'}
+            title={preview.dungeon.name + ' · ' + preview.dungeon.tier + ' 阶'}
+            sub={
+              preview.reason
+                ? preview.reason
+                : '难度 ' + fmtInt(preview.difficulty) + ' · ' + preview.distance + ' 格'
+            }
+            side={preview.reason ? '不可' : '可闯'}
+            onClick={() => openModal({ kind: 'dungeon', cityId: capital ? capital.id : undefined })}
+          />
+        ))}
+        <div className="btnrow" style={{ padding: '8px 0 0' }}>
+          <Btn tone="dim" disabled={!capital} onClick={() => openModal({ kind: 'dungeon', cityId: capital ? capital.id : undefined })}>
+            查看全部秘境
+          </Btn>
+        </div>
       </Section>
 
       <Section title="诸方势力">

@@ -3,17 +3,18 @@
  * 每个回合最多：建造 1 次、突破 1 人、出兵 1 次、赏赐 1 人。
  */
 import type { BuildingKey, City, FactionId, GameState } from '../types'
-import { cityDefensePower, charPower, buildOption, officialCandidates, breakthroughPreview } from '../selectors'
+import { cityDefensePower, charPower, buildOption, officialCandidates, breakthroughPreview, cityUpgradeOption } from '../selectors'
 import { charactersInCity } from '../state'
 import { stageExpNeed } from '../data/realms'
 import { hexDistance } from '../hex'
 import { attemptBreakthrough } from './cultivation'
 import { startConstruction } from './build'
+import { startCityUpgrade } from './cityUpgrade'
 import { dispatchLegion } from './movement'
 import { roleCharacter } from './characters'
 import { addLog } from './log'
 
-const BUILD_PRIORITY: BuildingKey[] = ['manor', 'farm', 'wall', 'school', 'market', 'granary', 'house', 'spirit', 'shield', 'mine']
+const BUILD_PRIORITY: BuildingKey[] = ['manor', 'farm', 'wall', 'school', 'alchemy', 'market', 'granary', 'house', 'spirit', 'forge', 'shield', 'mine']
 
 /** 按优先级补第一座缺的建筑；都补齐了就升等级最低的 */
 function chooseBuilding(state: GameState, city: City): BuildingKey | null {
@@ -59,6 +60,20 @@ function buildOnce(state: GameState, factionId: FactionId, cities: City[]): void
     if (!key) continue
     const error = startConstruction(state, factionId, city, key)
     if (!error) return
+  }
+}
+
+/** 优先扩建人口最接近上限、且家底足够的城 */
+function upgradeOnce(state: GameState, factionId: FactionId, cities: City[]): void {
+  const faction = state.factions[factionId]
+  if (!faction) return
+  if (cities.some((city) => city.upgrade)) return
+  const sorted = [...cities].sort((a, b) => a.level - b.level)
+  for (const city of sorted) {
+    const option = cityUpgradeOption(state, city)
+    if (option.reason) continue
+    if (faction.resources.stone < option.cost * 1.5) continue
+    if (!startCityUpgrade(state, factionId, city)) return
   }
 }
 
@@ -139,6 +154,7 @@ export function runAiFaction(state: GameState, factionId: FactionId): void {
   maintainOfficials(state, cities)
   adjustTax(state, factionId, cities)
   buildOnce(state, factionId, cities)
+  upgradeOnce(state, factionId, cities)
   breakthroughOnce(state, factionId)
   const attacked = considerAttack(state, factionId, cities)
   if (!attacked) awardOnce(state, factionId)

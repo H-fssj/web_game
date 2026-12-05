@@ -11,17 +11,36 @@ import type {
   City,
   CityId,
   CityLevel,
+  Dungeon,
+  EquipSlot,
   FactionId,
   GameState,
+  Item,
+  ItemEffect,
   Legion,
   OfficialRole,
   ResourceSite,
 } from './types'
 import { BUILDINGS, buildingEffect, buildingMaxLevel, buildingTurns, buildingUpkeep } from './data/buildings'
 import { CITY_LEVELS } from './data/cityLevels'
-import { REALMS, STAGE_NAMES, STAGE_POWER_MULT, stageExpNeed, BREAKTHROUGH_MATERIAL_COUNT, BREAKTHROUGH_MATERIAL_TIER, BREAKTHROUGH_STONE, TRIBULATION_TIER } from './data/realms'
+import {
+  AUTO_BREAKTHROUGH_MIN_CHANCE,
+  BREAKTHROUGH_BASE,
+  BREAKTHROUGH_MATERIAL_TIER,
+  BREAKTHROUGH_REALM_PENALTY,
+  BREAKTHROUGH_STONE,
+  REALMS,
+  STAGE_NAMES,
+  STAGE_POWER_MULT,
+  TRIBULATION_DEATH_CHANCE,
+  breakthroughMaterialCount,
+  isTribulation,
+  stageExpNeed,
+} from './data/realms'
 import { COMPREHENSIONS, ROOTS, sumTraitEffects } from './data/attributes'
 import { TERRAINS } from './data/terrain'
+import { DUNGEON_COOLDOWN, DUNGEON_MAX_PARTY, DUNGEON_RANGE, dungeonDifficulty } from './data/dungeons'
+import { itemEffectAt, recipeOf, type RecipeDef } from './data/items'
 import { charactersInCity } from './state'
 import { hexDistance } from './hex'
 
@@ -96,7 +115,7 @@ export function siteYield(site: ResourceSite): SiteYield {
   if (site.kind === 'vein') {
     return { stone: SITE_STONE_BY_TIER[site.tier] ?? 0, materialTier: 0, materialAmount: 0 }
   }
-  return { stone: 10 * site.tier, materialTier: Math.min(site.tier, 4), materialAmount: 1 }
+  return { stone: 10 * site.tier, materialTier: Math.min(site.tier, 5), materialAmount: 1 }
 }
 
 /** 资源点归属：3 格内最近的自有城池；没有则无主 */
@@ -119,14 +138,94 @@ export function siteOwner(state: GameState, site: ResourceSite): CityId | null {
 /* 角色                                                                */
 /* ------------------------------------------------------------------ */
 
+export const EQUIP_SLOTS: EquipSlot[] = ['weapon', 'armor', 'accessory']
+
+export interface EquippedItem {
+  slot: EquipSlot
+  item: Item
+  name: string
+  effect: ItemEffect
+}
+
+/** 修士从「永久加成 + 装备 + 限时增益」汇总出的修正 */
+export interface CharacterBonuses {
+  powerPct: number
+  cultPct: number
+  breakBonus: number
+  lifespan: number
+  items: EquippedItem[]
+  buffs: Character['buffs']
+}
+
+export function itemOf(state: GameState, itemId: string | null | undefined): Item | null {
+  if (!itemId) return null
+  return state.items[itemId] ?? null
+}
+
+export function itemRecipe(item: Item): RecipeDef | null {
+  return recipeOf(item.recipeKey)
+}
+
+/** 库中物品的展示名（「上品·青锋剑」）；recipe 丢失时退化为 itemId */
+export function itemDisplayName(item: Item): string {
+  const recipe = itemRecipe(item)
+  if (!recipe) return item.id
+  return (['下品', '中品', '上品', '极品'][item.quality] ?? '下品') + '·' + recipe.name
+}
+
+export function itemEffectOf(item: Item): ItemEffect {
+  const recipe = itemRecipe(item)
+  if (!recipe) return {}
+  return itemEffectAt(recipe, item.quality)
+}
+
+export function characterBonuses(state: GameState, character: Character): CharacterBonuses {
+  const total: CharacterBonuses = {
+    powerPct: character.bonus.powerPct,
+    cultPct: character.bonus.cultPct,
+    breakBonus: character.bonus.breakBonus,
+    lifespan: character.bonus.lifespan,
+    items: [],
+    buffs: character.buffs.filter((buff) => buff.untilTurn > state.turn),
+  }
+  for (const slot of EQUIP_SLOTS) {
+    const item = itemOf(state, character.equipment[slot])
+    if (!item || item.factionId !== character.factionId) continue
+    const effect = itemEffectOf(item)
+    total.powerPct += effect.powerPct ?? 0
+    total.cultPct += effect.cultPct ?? 0
+    total.breakBonus += effect.breakBonus ?? 0
+    total.lifespan += effect.lifespan ?? 0
+    total.items.push({ slot, item, name: itemDisplayName(item), effect })
+  }
+  for (const buff of total.buffs) {
+    total.powerPct += buff.powerPct
+    total.cultPct += buff.cultPct
+    total.breakBonus += buff.breakBonus
+  }
+  return total
+}
+
+/** 有效寿元上限（境界基础 + 丹药/装备） */
+export function charLifespan(state: GameState, character: Character): number {
+  return REALMS[character.realm].lifespan + characterBonuses(state, character).lifespan
+}
+
 export function charPower(state: GameState, character: Character): number {
   const realm = REALMS[character.realm]
   const root = ROOTS[character.root]
   const traits = sumTraitEffects(character.traits)
+  const bonuses = characterBonuses(state, character)
   const injury = character.injuredUntilTurn > state.turn ? 0.5 : 1
   return Math.max(
     1,
-    Math.round(realm.basePower * STAGE_POWER_MULT[character.stage] * (1 + (root.powerPct ?? 0)) * (1 + traits.powerPct) * injury),
+    Math.round(
+      realm.basePower *
+        STAGE_POWER_MULT[character.stage] *
+        (1 + (root.powerPct ?? 0)) *
+        (1 + traits.powerPct + bonuses.powerPct) *
+        injury,
+    ),
   )
 }
 
@@ -152,13 +251,15 @@ export function cultivationPreview(state: GameState, character: Character): Cult
   const comprehension = COMPREHENSIONS[character.comprehension]
   const traits = sumTraitEffects(character.traits)
   const cityBonus = charCultivationBonus(state, character)
+  const bonuses = characterBonuses(state, character)
   const sources: Array<{ label: string; pct: number }> = [
     { label: '灵根', pct: root.cultPct ?? 0 },
     { label: '悟性', pct: comprehension.cultPct ?? 0 },
     { label: '词条', pct: traits.cultPct },
     { label: '地脉/阵法', pct: cityBonus },
+    { label: '法宝/丹药', pct: bonuses.cultPct },
   ]
-  const multiplier = 1 + (root.cultPct ?? 0) + (comprehension.cultPct ?? 0) + traits.cultPct + cityBonus
+  const multiplier = 1 + (root.cultPct ?? 0) + (comprehension.cultPct ?? 0) + traits.cultPct + cityBonus + bonuses.cultPct
   const need = stageExpNeed(character.realm, character.stage)
   return {
     rate: Math.max(1, Math.round(realm.baseSpeed * multiplier)),
@@ -181,8 +282,14 @@ export interface BreakthroughPreview {
   targetRealm: number
   targetStage: number
   targetLabel: string
+  /** 原始成功率（0–1），已钳制 1%–95%，可能低于 20% */
   chance: number
+  /** 成功率 ≥20%，回合结算时会自动尝试 */
+  autoEligible: boolean
+  /** 成功率 <20%，需要玩家手动点「一键突破」或档案里的突破 */
+  manualOnly: boolean
   tribulation: boolean
+  deathChance: number
   stoneCost: number
   materialTier: number
   materialCount: number
@@ -197,35 +304,41 @@ export function breakthroughPreview(state: GameState, character: Character): Bre
   const faction = character.factionId ? state.factions[character.factionId] : null
   const targetRealm = character.stage < 2 ? character.realm : character.realm + 1
   const targetStage = character.stage < 2 ? character.stage + 1 : 0
-  const noTarget = character.stage === 2 && character.realm >= 4
-  const targetLabel = noTarget ? '已至尽头' : REALMS[targetRealm as 1 | 2 | 3 | 4].name + ['初期', '中期', '后期'][targetStage]
+  const noTarget = character.stage === 2 && character.realm >= 9
+  const targetLabel = noTarget
+    ? '已至渡劫圆满'
+    : REALMS[targetRealm as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9].name + STAGE_NAMES[targetStage]
 
-  const tribulation = character.stage === 2 && targetRealm === TRIBULATION_TIER
+  const tribulation = character.stage === 2 && !noTarget && isTribulation(targetRealm as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9)
   const crossingRealm = character.stage === 2 && !noTarget
-  const stoneCost = crossingRealm && !noTarget ? BREAKTHROUGH_STONE[targetRealm as 1 | 2 | 3 | 4] : character.realm * 100
-  const materialTier = crossingRealm && !noTarget ? BREAKTHROUGH_MATERIAL_TIER[targetRealm as 1 | 2 | 3 | 4] : 0
-  const materialCount = materialTier > 0 ? BREAKTHROUGH_MATERIAL_COUNT : 0
+  const stoneCost = crossingRealm
+    ? BREAKTHROUGH_STONE[targetRealm as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9]
+    : character.realm * 100
+  const materialTier = crossingRealm ? BREAKTHROUGH_MATERIAL_TIER[targetRealm as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9] : 0
+  const materialCount = crossingRealm ? breakthroughMaterialCount(targetRealm as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9) : 0
   const materialHave = materialTier > 0 ? faction?.resources.materials[materialTier] ?? 0 : 0
 
   const traits = sumTraitEffects(character.traits)
   const root = ROOTS[character.root]
   const comprehension = COMPREHENSIONS[character.comprehension]
-
+  const bonuses = characterBonuses(state, character)
   const guardian = findGuardian(state, character)
+
   const factors: BreakthroughFactor[] = [
-    { label: '基础成功率', value: 70 },
-    { label: '境界压制', value: -2 * targetRealm },
+    { label: '基础成功率', value: BREAKTHROUGH_BASE },
+    { label: '境界压制', value: -BREAKTHROUGH_REALM_PENALTY * (targetRealm - 1) },
     { label: '灵根', value: root.breakBonus },
     { label: '悟性', value: (comprehension.breakPct ?? 0) * 100 },
     { label: '词条', value: traits.breakPct * 100 },
   ]
   if (guardian) factors.push({ label: '护法 · ' + guardian.name, value: 5 })
+  if (bonuses.breakBonus !== 0) factors.push({ label: '法宝/丹药', value: bonuses.breakBonus })
 
   const raw = factors.reduce((sum, factor) => sum + factor.value, 0)
-  const chance = Math.min(0.95, Math.max(0.2, raw / 100))
+  const chance = Math.min(0.95, Math.max(0.01, raw / 100))
 
   let blocked: string | null = null
-  if (noTarget) blocked = '已至 v0.1 修行上限（元婴后期）'
+  if (noTarget) blocked = '已至 v0.2 修行上限（渡劫圆满）'
   else if (character.location.kind !== 'city') blocked = '行军途中不可突破'
   else if (character.injuredUntilTurn > state.turn) blocked = '伤势未愈，无法引动天劫'
   else if (character.exp < stageExpNeed(character.realm, character.stage)) blocked = '修为尚未圆满'
@@ -238,7 +351,10 @@ export function breakthroughPreview(state: GameState, character: Character): Bre
     targetStage,
     targetLabel,
     chance,
+    autoEligible: !blocked && chance >= AUTO_BREAKTHROUGH_MIN_CHANCE,
+    manualOnly: !blocked && chance < AUTO_BREAKTHROUGH_MIN_CHANCE,
     tribulation,
+    deathChance: tribulation ? TRIBULATION_DEATH_CHANCE : 0,
     stoneCost,
     materialTier,
     materialCount,
@@ -255,6 +371,36 @@ export function findGuardian(state: GameState, character: Character): Character 
   if (character.location.kind !== 'city') return null
   const inCity = charactersInCity(state, character.location.cityId)
   return inCity.find((other) => other.id !== character.id && other.realm > character.realm) ?? null
+}
+
+/* ------------------------------------------------------------------ */
+/* 突破待办：自动 / 手动                                                */
+/* ------------------------------------------------------------------ */
+
+export interface BreakthroughReady {
+  character: Character
+  preview: BreakthroughPreview
+}
+
+export function breakthroughReadyList(state: GameState, factionId: FactionId): BreakthroughReady[] {
+  const list: BreakthroughReady[] = []
+  for (const character of Object.values(state.characters)) {
+    if (character.factionId !== factionId) continue
+    const preview = breakthroughPreview(state, character)
+    if (preview.blocked) continue
+    list.push({ character, preview })
+  }
+  return list.sort((a, b) => b.preview.chance - a.preview.chance)
+}
+
+/** 成功率 <20%，需要玩家手动点「一键突破」 */
+export function manualBreakthroughList(state: GameState, factionId: FactionId): BreakthroughReady[] {
+  return breakthroughReadyList(state, factionId).filter((entry) => entry.preview.manualOnly)
+}
+
+/** 本回合结算时会自动突破的弟子 */
+export function autoBreakthroughList(state: GameState, factionId: FactionId): BreakthroughReady[] {
+  return breakthroughReadyList(state, factionId).filter((entry) => entry.preview.autoEligible)
 }
 
 /* ------------------------------------------------------------------ */
@@ -443,6 +589,125 @@ export function usedSlots(city: City): number {
   for (const level of Object.values(city.buildings)) if (level && level > 0) used += 1
   for (const order of city.queue) if ((city.buildings[order.building] ?? 0) === 0) used += 1
   return used
+}
+
+/* ------------------------------------------------------------------ */
+/* 城池扩建                                                            */
+/* ------------------------------------------------------------------ */
+
+export interface CityUpgradeOption {
+  level: CityLevel
+  nextLevel: CityLevel | null
+  currentName: string
+  nextName: string
+  cost: number
+  turns: number
+  popRatio: number
+  reason: string | null
+}
+
+/** 扩建条件：等级 <5、无在途工期、人口 ≥25% 上限、忠诚 ≥50、灵石足够 */
+export function cityUpgradeOption(state: GameState, city: City): CityUpgradeOption {
+  const level = CITY_LEVELS[city.level]
+  const nextLevel = city.level < 5 ? ((city.level + 1) as CityLevel) : null
+  const next = nextLevel ? CITY_LEVELS[nextLevel] : null
+  const economy = cityEconomy(state, city)
+  const popRatio = economy.popCap > 0 ? city.population / economy.popCap : 1
+  const faction = city.owner ? state.factions[city.owner] : null
+  const cost = level.upgradeCost
+  let reason: string | null = null
+  if (!nextLevel || !next) reason = '已是王城（最高等级）'
+  else if (city.upgrade) reason = '扩建已在进行'
+  else if (popRatio < 0.25) reason = '人口不足（需达上限 25%）'
+  else if (city.loyalty < 50) reason = '忠诚不足（需 50）'
+  else if (!faction) reason = '无主城池不可扩建'
+  else if (faction.resources.stone < cost) reason = '灵石不足'
+  return {
+    level: city.level,
+    nextLevel,
+    currentName: level.name,
+    nextName: next ? next.name : level.name,
+    cost,
+    turns: 3 + city.level,
+    popRatio,
+    reason,
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 炼丹 / 炼器                                                          */
+/* ------------------------------------------------------------------ */
+
+export interface CraftOption {
+  recipe: RecipeDef
+  buildingKey: 'alchemy' | 'forge'
+  buildingLevel: number
+  missing: Array<{ tier: number; need: number; have: number }>
+  reason: string | null
+}
+
+export function craftOption(state: GameState, city: City, recipeKey: string): CraftOption | null {
+  const recipe = recipeOf(recipeKey)
+  if (!recipe) return null
+  const buildingLevel = city.buildings[recipe.building] ?? 0
+  const faction = city.owner ? state.factions[city.owner] : null
+  const missing: Array<{ tier: number; need: number; have: number }> = []
+  for (const [tier, need] of Object.entries(recipe.materials)) {
+    const key = Number(tier)
+    const have = faction?.resources.materials[key] ?? 0
+    if (have < need) missing.push({ tier: key, need, have })
+  }
+  let reason: string | null = null
+  if (!faction) reason = '不是你的城池'
+  else if (buildingLevel < recipe.tier) {
+    reason = '需' + (recipe.building === 'alchemy' ? '丹房' : '器坊') + ' Lv.' + recipe.tier
+  } else if (faction.resources.stone < recipe.stone) reason = '灵石不足'
+  else if (missing.length > 0) reason = '材料不足'
+  return { recipe, buildingKey: recipe.building, buildingLevel, missing, reason }
+}
+
+/** 坊市等级：本势力所有城池中集市的最高等级；0 表示不可交易 */
+export function marketLevel(state: GameState, factionId: FactionId): number {
+  let level = 0
+  for (const city of Object.values(state.cities)) {
+    if (city.owner !== factionId) continue
+    level = Math.max(level, city.buildings.market ?? 0)
+  }
+  return level
+}
+
+/* ------------------------------------------------------------------ */
+/* 秘境                                                                */
+/* ------------------------------------------------------------------ */
+
+export interface DungeonPreview {
+  dungeon: Dungeon
+  distance: number
+  inRange: boolean
+  cooldownRemaining: number
+  difficulty: number
+  reason: string | null
+}
+
+export function dungeonPreview(state: GameState, dungeon: Dungeon, city: City): DungeonPreview {
+  const distance = hexDistance(city.hex, dungeon.hex)
+  const inRange = distance <= DUNGEON_RANGE
+  const cooldownRemaining = Math.max(0, dungeon.cooldownUntilTurn - state.turn)
+  let reason: string | null = null
+  if (cooldownRemaining > 0) reason = '秘境躁动，还需 ' + cooldownRemaining + ' 回合'
+  else if (!inRange) reason = '太远（需 ' + DUNGEON_RANGE + ' 格内）'
+  return {
+    dungeon,
+    distance,
+    inRange,
+    cooldownRemaining,
+    difficulty: dungeonDifficulty(dungeon.tier),
+    reason,
+  }
+}
+
+export function dungeonPartyRange(): { max: number; cooldown: number } {
+  return { max: DUNGEON_MAX_PARTY, cooldown: DUNGEON_COOLDOWN }
 }
 
 export function roleRequiredRealm(level: CityLevel, role: OfficialRole): number {

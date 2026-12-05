@@ -10,6 +10,8 @@ coverage/
 *.save.json
 /artifacts/
 /screenshots/
+# 代码写入工具在 exFAT 上留下的临时目录
+*.tmpdir/
 
 # 编辑器
 .vscode/*

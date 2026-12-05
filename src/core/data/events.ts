@@ -12,6 +12,8 @@ export type EventEffect =
   | { kind: 'culture'; amount: number }
   | { kind: 'militia'; scope: 'random' | 'all'; pct: number }
   | { kind: 'offer' }
+  /** 随机赠予一件不高于该阶的成品（丹药或装备） */
+  | { kind: 'item'; maxTier: number }
 
 export interface EventDef {
   id: string
@@ -145,6 +147,62 @@ export const EVENTS: EventDef[] = [
       { kind: 'culture', amount: 360 },
       { kind: 'loyalty', scope: 'all', amount: 2 },
     ],
+  },
+  {
+    id: 'material_lode',
+    title: '灵材现世',
+    kind: 'good',
+    weight: 7,
+    minTurn: 8,
+    maxTimes: 5,
+    text: '山民在后山挖出一窝伴生灵材，成色极好，连夜送进了宗门库房。',
+    effects: [{ kind: 'materials', tier: 2, min: 2, max: 3 }],
+  },
+  {
+    id: 'deep_lode',
+    title: '玄材出土',
+    kind: 'good',
+    weight: 4,
+    minTurn: 20,
+    maxTimes: 3,
+    text: '地脉震动，一座古矿坑口裂开，坑壁嵌着成片的玄材。',
+    effects: [
+      { kind: 'materials', tier: 3, min: 1, max: 2 },
+      { kind: 'resource', resource: 'stone', min: 400, max: 900 },
+    ],
+  },
+  {
+    id: 'artisan_visit',
+    title: '丹师来访',
+    kind: 'good',
+    weight: 5,
+    minTurn: 6,
+    maxTimes: 3,
+    text: '一位游方丹师借宿山门，临行留了两枚自炼的丹药作谢礼。',
+    effects: [{ kind: 'item', maxTier: 2 }],
+  },
+  {
+    id: 'auction',
+    title: '坊市拍卖',
+    kind: 'info',
+    weight: 5,
+    minTurn: 10,
+    maxTimes: 3,
+    text: '东域坊市开拍一批稀料，管事咬牙买下，回来时脸色不太好看。',
+    effects: [
+      { kind: 'resource', resource: 'stone', min: -2400, max: -900 },
+      { kind: 'materials', tier: 3, min: 1, max: 2 },
+    ],
+  },
+  {
+    id: 'ancient_blessing',
+    title: '仙缘',
+    kind: 'good',
+    weight: 2,
+    minTurn: 30,
+    maxTimes: 2,
+    text: '云海深处传来一声钟鸣，一道天材随钟声落入山门，凡俗不敢直视。',
+    effects: [{ kind: 'materials', tier: 4, min: 1, max: 1 }],
   },
 ]
 

@@ -20,13 +20,14 @@ import type {
 } from './types'
 import { FACTION_SEEDS, PLAYER_ID } from './data/factions'
 import { CITY_SEEDS, SITE_SEEDS, terrainAtHex } from './data/map'
+import { createDungeons } from './data/dungeons'
 import { CHARACTER_SEEDS } from './data/characters'
 import { COMPREHENSION_KEYS, COMPREHENSIONS, ROOTS, ROOT_KEYS, TRAITS, TRAIT_KEYS } from './data/attributes'
 import { randomName } from './data/names'
 import { CITY_LEVELS } from './data/cityLevels'
 import { pickWeighted, randInt } from './rng'
 
-export const SCHEMA_VERSION = 1
+export const SCHEMA_VERSION = 2
 export const MAX_TURNS = 150
 
 /** 年号：天元 N 年 */
@@ -103,6 +104,10 @@ export function createCharacter(state: GameState, opts: CreateCharacterOptions):
     comprehension: opts.comprehension ?? pickComprehension(state),
     traits: opts.traits ?? pickTraits(state),
     injuredUntilTurn: 0,
+    equipment: {},
+    bonus: { powerPct: 0, cultPct: 0, breakBonus: 0, lifespan: 0 },
+    buffs: [],
+    expeditionTurn: 0,
     history: [{ turn: state.turn, year: yearOf(state), text: '灵根检测入选' }],
     bio: '自幼在城中长大，资质平平，直到灵根检测那一日。',
     originCityId: opts.cityId,
@@ -127,6 +132,9 @@ export function createInitialState(seedInput: number): GameState {
     characters: {},
     legions: {},
     sites: {},
+    dungeons: createDungeons(),
+    items: {},
+    autoBreakthrough: true,
     offers: [],
     log: [],
     eventCounts: {},
@@ -140,6 +148,8 @@ export function createInitialState(seedInput: number): GameState {
       charsLost: 0,
       breakthroughs: 0,
       breakthroughsFailed: 0,
+      dungeonsCleared: 0,
+      itemsCrafted: 0,
     },
   }
 
@@ -157,6 +167,7 @@ export function createInitialState(seedInput: number): GameState {
         faith: 0,
         reputation: 30,
       },
+      inventory: [],
       ai: seedFaction.persona
         ? { persona: seedFaction.persona, aggression: seedFaction.aggression }
         : null,
@@ -179,6 +190,7 @@ export function createInitialState(seedInput: number): GameState {
       loyalty: seedCity.loyalty,
       buildings: { ...seedCity.buildings },
       queue: [],
+      upgrade: null,
       taxRate: seedCity.taxRate,
       officials: { mayor: null, general: null, sheriff: null },
       garrison: { militia: seedCity.militia },
@@ -217,6 +229,10 @@ export function createInitialState(seedInput: number): GameState {
       comprehension: seedChar.comprehension,
       traits: [...seedChar.traits],
       injuredUntilTurn: 0,
+      equipment: {},
+      bonus: { powerPct: 0, cultPct: 0, breakBonus: 0, lifespan: 0 },
+      buffs: [],
+      expeditionTurn: 0,
       history: [{ turn: 1, year: 1, text: '已在宗门名册之中' }],
       bio: seedChar.bio,
       originCityId: seedChar.cityId,

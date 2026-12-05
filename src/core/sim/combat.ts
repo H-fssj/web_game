@@ -130,6 +130,7 @@ export function resolveLegionArrival(state: GameState, legion: Legion): string {
     city.population = Math.round(city.population * 0.9)
     city.officials = { mayor: null, general: null, sheriff: null }
     city.queue = []
+    city.upgrade = null
     city.garrison.militia = atk.militia
     razeBuildings(state, city)
     for (const id of atk.charIds) {

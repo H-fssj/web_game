@@ -1,6 +1,6 @@
 {
   "name": "jiuxianjie",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "九仙劫 —— 浏览器端单机修仙 4X（回合制大战略）",
@@ -12,7 +12,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "balance": "vitest run tests/balance.test.ts --reporter=verbose",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "smoke:v02": "node scripts/smoke-v02.mjs"
   },
   "dependencies": {
     "react": "19.1.0",
