@@ -196,9 +196,9 @@ const craftOpened = await evaluate(`(() => {
 await wait(400)
 check('丹房落成后可打开炼丹界面', craftOpened, String(craftOpened))
 check(
-  '炼丹界面显示配方与府库',
+  '炼丹界面显示配方与仓库',
   await evaluate(
-    "document.querySelector('.sheet.craft')?.innerText.includes('聚气丹') && document.querySelector('.sheet.craft')?.innerText.includes('府库')",
+    "document.querySelector('.sheet.craft')?.innerText.includes('聚气丹') && (document.querySelector('.sheet.craft')?.innerText.includes('仓库') || document.querySelector('.sheet.craft')?.innerText.includes('府库'))",
   ),
 )
 await evaluate(`(() => {
@@ -261,13 +261,15 @@ const enemyTarget = await clickMapNode('.city-node', { own: false })
 const enemyPanel = await evaluate(`(() => {
   const right = document.querySelector('.right')
   const text = right?.innerText ?? ''
+  const attackBtn = [...(right?.querySelectorAll('.btn') ?? [])].find((b) => b.textContent.trim() === '出征')
   return {
     sheet: !!document.querySelector('.sheet.city'),
     head: right?.querySelector('.cityhead .big')?.textContent ?? '',
     route: text.includes('进军路线'),
-    visible: text.includes('可见建筑'),
+    banner: !!right?.querySelector('.intel-banner'),
     bars: right?.querySelectorAll('.bar').length ?? -1,
-    attack: [...(right?.querySelectorAll('.btn') ?? [])].some((b) => b.textContent.trim() === '出征'),
+    attack: !!attackBtn,
+    attackDisabled: attackBtn?.disabled ?? true,
   }
 })()`)
 check(
@@ -277,7 +279,7 @@ check(
     !enemyPanel.sheet &&
     enemyPanel.head === enemyTarget.name &&
     enemyPanel.route &&
-    enemyPanel.visible &&
+    enemyPanel.banner &&
     enemyPanel.bars === 0 &&
     enemyPanel.attack,
   enemyPanel.head + ' · 内政信息隐藏',
@@ -290,10 +292,13 @@ const enemyAttackOpened = await evaluate(`(() => {
 })()`)
 await wait(450)
 const targetPicked = await evaluate("document.querySelector('.sheet.attack .target-row.on .nm')?.textContent ?? ''")
+const attackReason = await evaluate("document.querySelector('.right .btn.dim[disabled]')?.getAttribute('title') ?? ''")
 check(
-  '敌城出征预选目标城',
-  enemyAttackOpened && targetPicked === enemyPanel.head,
-  enemyPanel.head + ' → ' + targetPicked,
+  '敌城出征入口按情报门槛启用',
+  enemyPanel.attackDisabled
+    ? attackReason.includes('情报不足') || attackReason.includes('尚未宣战') || attackReason.includes('盟友')
+    : enemyAttackOpened && targetPicked === enemyPanel.head,
+  enemyPanel.attackDisabled ? attackReason : enemyPanel.head + ' → ' + targetPicked,
 )
 await evaluate("document.querySelector('.sheet.attack .sheet-head .close')?.click()")
 await wait(250)
