@@ -9,6 +9,13 @@ import { realmLabel } from '../../core/data/realms'
 import { COMPREHENSIONS, ROOTS } from '../../core/data/attributes'
 import { charactersInCity } from '../../core/state'
 import { fmtInt, fmtSigned } from '../../core/format'
+import {
+  EVIL_SACRIFICE_GOAL,
+  SACRIFICE_BLOOD,
+  SACRIFICE_LOYALTY,
+  SACRIFICE_MIN_POP,
+  SACRIFICE_POP,
+} from '../../core/data/victories'
 import { Bar, Empty, Tag } from '../components/Basics'
 import { CharacterRoster, rosterRowsOf } from '../components/Roster'
 import { Btn, Sheet } from '../components/Controls'
@@ -56,7 +63,8 @@ function BuildPicker(props: {
                 <span className="info">
                   <span className="nm">
                     {def.name} {current > 0 ? 'Lv.' + current + ' → Lv.' + option.nextLevel : 'Lv.1'}
-                    {current >= buildingMaxLevel(def) ? '（已满）' : ''}
+                    {' · 上限 Lv.' + option.maxLevel}
+                    {current >= buildingMaxLevel(def, city.level) ? '（已满）' : ''}
                   </span>
                   <span className="eff">
                     {def.desc}
@@ -300,6 +308,12 @@ export function CityScreen({ cityId }: { cityId: string }) {
             <Btn size="sm" tone="dim" disabled={!isOwn} onClick={() => openModal({ kind: 'dungeon', cityId: city.id })}>
               秘境 · 派遣弟子
             </Btn>
+            <Btn size="sm" tone="dim" disabled={!isOwn} onClick={() => openModal({ kind: 'reinforce', fromCityId: city.id })}>
+              调兵 · 驰援友城
+            </Btn>
+            <Btn size="sm" tone="dim" disabled={!isOwn} onClick={() => openModal({ kind: 'covert', cityId: city.id })}>
+              密战 · 刺杀 / 单挑
+            </Btn>
           </div>
 
           <h3 className="sub" style={{ marginTop: 18 }}>
@@ -346,6 +360,43 @@ export function CityScreen({ cityId }: { cityId: string }) {
           </div>
           <div style={{ marginTop: 10, fontSize: 10, color: 'var(--muted)', lineHeight: 1.8 }}>
             轻税：忠诚 +2/年；重税：忠诚 -3/年，但税收显著提高。忠诚低于 30 有叛乱风险。
+          </div>
+
+          <h3 className="sub" style={{ marginTop: 18 }}>
+            邪祭 · 血祀
+            <small>
+              血值 {fmtInt(game.ritual.blood)} / {fmtInt(EVIL_SACRIFICE_GOAL)}
+            </small>
+          </h3>
+          <div className="queue-item">
+            <div className="row">
+              <span>献祭 {SACRIFICE_POP} 人口</span>
+              <span className="num">血值 +{SACRIFICE_BLOOD}</span>
+            </div>
+            <Bar thin value={game.ritual.blood / EVIL_SACRIFICE_GOAL} tone="red" />
+            <div style={{ fontSize: 10, color: 'var(--muted)', lineHeight: 1.8 }}>
+              每次献祭消耗 {SACRIFICE_POP} 人口、忠诚 −{SACRIFICE_LOYALTY}；献祭后城池至少保留 {SACRIFICE_MIN_POP} 人。
+              血值达到 {fmtInt(EVIL_SACRIFICE_GOAL)} 时立即触发「邪祭天开」。
+            </div>
+            <Btn
+              size="sm"
+              tone="dim"
+              disabled={
+                !isOwn ||
+                game.ritual.blood >= EVIL_SACRIFICE_GOAL ||
+                city.population < SACRIFICE_MIN_POP + SACRIFICE_POP
+              }
+              title={
+                !isOwn
+                  ? '不是你的城池'
+                  : city.population < SACRIFICE_MIN_POP + SACRIFICE_POP
+                    ? '人口不足'
+                    : '以人口献祭，换取邪祭血值'
+              }
+              onClick={() => dispatch({ kind: 'sacrifice', cityId: city.id })}
+            >
+              设坛血祭
+            </Btn>
           </div>
         </div>
 

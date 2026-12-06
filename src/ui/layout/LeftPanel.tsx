@@ -12,6 +12,7 @@ import {
 import { REALMS, realmLabel } from '../../core/data/realms'
 import { tierTotals } from '../../core/data/materials'
 import { allianceOf } from '../../core/diplomacy'
+import { fogStats } from '../../core/fog'
 import { fmtInt, fmtSigned } from '../../core/format'
 import { Bar, Empty, KV, ListRow, Section } from '../components/Basics'
 import { Btn } from '../components/Controls'
@@ -25,6 +26,7 @@ export function LeftPanel() {
   const playerId = game.playerId
   const summary = factionSummary(game, playerId)
   const victory = victoryProgress(game)
+  const fog = fogStats(game)
   const alliance = allianceOf(game, playerId)
   const playerMaterials = game.factions[playerId].resources.materials
   const materialTotals = tierTotals(playerMaterials)
@@ -63,6 +65,7 @@ export function LeftPanel() {
         <KV k="总战力" v={fmtInt(summary.power)} />
         <KV k="灵石 / 年" v={fmtSigned(summary.netStone)} tone={summary.netStone >= 0 ? 'up' : 'down'} />
         <KV k="粮食 / 年" v={fmtSigned(summary.netFood)} tone={summary.netFood >= 0 ? 'up' : 'down'} />
+        <KV k="迷雾探明" v={fog.explored + ' / ' + fog.total} />
       </Section>
 
       <Section title="胜利进度">
@@ -77,6 +80,24 @@ export function LeftPanel() {
         </div>
         <KV k="统一征服" v={victory.conquest.current + ' / ' + victory.conquest.total} />
         <Bar value={victory.conquest.current / Math.max(1, victory.conquest.total)} />
+        <div className="ritual-line">
+          <KV
+            k="九仙仙缘"
+            v={victory.ritual.immortalSeals + ' / ' + victory.ritual.immortalGoal}
+            tone={victory.ritual.immortalSeals > 0 ? 'gold' : undefined}
+          />
+          <Bar value={victory.ritual.immortalSeals / victory.ritual.immortalGoal} tone="gold" />
+          <div className="ritual-note">首次通关不同秘境各得 1 道仙缘；集齐 9 道即九仙降世。</div>
+        </div>
+        <div className="ritual-line">
+          <KV
+            k="邪祭血值"
+            v={fmtInt(victory.ritual.blood) + ' / ' + fmtInt(victory.ritual.bloodGoal)}
+            tone={victory.ritual.blood > 0 ? 'down' : undefined}
+          />
+          <Bar value={victory.ritual.blood / victory.ritual.bloodGoal} tone="red" />
+          <div className="ritual-note">在城池面板以人口献祭；九千血值即邪祭天开。</div>
+        </div>
       </Section>
 
       <Section title="外交来使" note={game.diplomacyOffers.length + ' 封'}>

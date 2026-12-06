@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useGameStore } from '../../store/gameStore'
 import { charPower, cityDefensePower, factionName } from '../../core/selectors'
 import { areAllied, isAtWar } from '../../core/diplomacy'
+import { cityIntelLevel, hasCityDetailIntel } from '../../core/fog'
 import { charactersInCity } from '../../core/state'
 import { travelTurns } from '../../core/sim/movement'
 import { hexDistance } from '../../core/hex'
@@ -22,7 +23,8 @@ export function AttackScreen({ fromCityId, initialTargetId }: { fromCityId: stri
         .filter(
           (city) =>
             city.owner !== game.playerId &&
-            (!city.owner || (isAtWar(game, game.playerId, city.owner) && !areAllied(game, game.playerId, city.owner))),
+            (!city.owner || (isAtWar(game, game.playerId, city.owner) && !areAllied(game, game.playerId, city.owner))) &&
+            hasCityDetailIntel(cityIntelLevel(game, city)),
         )
         .map((city) => ({
           city,

@@ -26,6 +26,9 @@ import { FACTION_SEEDS, INITIAL_WARS, buildInitialRelations, relationKey } from 
 import { MATERIALS, MATERIAL_KINDS, materialIdsOf } from './data/materials'
 import { DEFAULT_MODE, computeModeModifiers, normalizeMode } from './data/modes'
 import { findPath } from './pathfinding'
+import { hexKey } from './hex'
+import { revealFogForFaction, visibleHexKeys } from './fog'
+import { EVIL_SACRIFICE_GOAL } from './data/victories'
 
 export const SAVE_KIND = 'jiuxianjie-save'
 
@@ -121,6 +124,34 @@ const MIGRATIONS: Record<number, (state: AnyState) => AnyState> = {
     for (const legion of Object.values(asRecord(next.legions))) {
       legion.path = []
       legion.moveCost = 0
+    }
+    return next
+  },
+
+  /** v3 → v4：战争迷雾、城池情报、九仙/邪祭仪式进度、密战统计 */
+  3: (state) => {
+    const next: AnyState = { ...state }
+    next.fog = {}
+    next.intel = {}
+    next.ritual = { seals: [], blood: 0, nineImmortalsTurn: null, evilSacrificeTurn: null }
+    const stats = next.stats && typeof next.stats === 'object' ? (next.stats as AnyState) : {}
+    next.stats = {
+      battles: 0,
+      citiesTaken: 0,
+      citiesLost: 0,
+      charsLost: 0,
+      breakthroughs: 0,
+      breakthroughsFailed: 0,
+      dungeonsCleared: 0,
+      itemsCrafted: 0,
+      alliancesFormed: 0,
+      electionsWon: 0,
+      peaceMade: 0,
+      materialsGathered: 0,
+      ...stats,
+      assassinations: 0,
+      duelsWon: 0,
+      sacrifices: 0,
     }
     return next
   },
@@ -257,6 +288,18 @@ export function repairState(state: GameState): string[] {
   if (!state.alliances || typeof state.alliances !== 'object') state.alliances = {}
   if (!state.diplomacy || typeof state.diplomacy !== 'object') state.diplomacy = {}
   if (!Array.isArray(state.diplomacyOffers)) state.diplomacyOffers = []
+  if (!state.fog || typeof state.fog !== 'object') state.fog = {}
+  if (!state.intel || typeof state.intel !== 'object') state.intel = {}
+  if (!state.ritual || typeof state.ritual !== 'object') {
+    state.ritual = { seals: [], blood: 0, nineImmortalsTurn: null, evilSacrificeTurn: null }
+  } else {
+    if (!Array.isArray(state.ritual.seals)) state.ritual.seals = []
+    state.ritual.blood = clamp(Number(state.ritual.blood) || 0, 0, EVIL_SACRIFICE_GOAL)
+    state.ritual.nineImmortalsTurn =
+      typeof state.ritual.nineImmortalsTurn === 'number' ? state.ritual.nineImmortalsTurn : null
+    state.ritual.evilSacrificeTurn =
+      typeof state.ritual.evilSacrificeTurn === 'number' ? state.ritual.evilSacrificeTurn : null
+  }
 
   warnings.push(...ensureFactionContent(state))
   warnings.push(...ensureCityContent(state))
@@ -341,6 +384,14 @@ export function repairState(state: GameState): string[] {
     }
   }
 
+  // v0.4：补齐迷雾与首份情报；正常新档不会新增任何格，旧档则从城池视野重新点亮
+  revealFogForFaction(state, state.playerId)
+  const visible = visibleHexKeys(state, state.playerId)
+  for (const city of Object.values(state.cities)) {
+    if (city.owner === state.playerId) continue
+    if (visible.has(hexKey(city.hex)) && !state.intel[city.id]) state.intel[city.id] = state.turn
+  }
+
   state.offers = (state.offers ?? []).filter((offer) => {
     const character = state.characters[offer.characterId]
     return !!character && !character.factionId && cityIds.has(offer.cityId)
@@ -358,6 +409,7 @@ export function repairState(state: GameState): string[] {
 
   warnings.push(...repairDungeons(state))
   warnings.push(...repairSites(state))
+  warnings.push(...repairRitual(state))
   warnings.push(...repairDiplomacy(state))
   warnings.push(...repairAlliances(state))
   warnings.push(...repairItems(state))
@@ -380,6 +432,9 @@ export function repairState(state: GameState): string[] {
       electionsWon: 0,
       peaceMade: 0,
       materialsGathered: 0,
+      assassinations: 0,
+      duelsWon: 0,
+      sacrifices: 0,
     }
   } else {
     state.stats.dungeonsCleared = state.stats.dungeonsCleared ?? 0
@@ -388,6 +443,9 @@ export function repairState(state: GameState): string[] {
     state.stats.electionsWon = state.stats.electionsWon ?? 0
     state.stats.peaceMade = state.stats.peaceMade ?? 0
     state.stats.materialsGathered = state.stats.materialsGathered ?? 0
+    state.stats.assassinations = state.stats.assassinations ?? 0
+    state.stats.duelsWon = state.stats.duelsWon ?? 0
+    state.stats.sacrifices = state.stats.sacrifices ?? 0
   }
   if (typeof state.autoBreakthrough !== 'boolean') state.autoBreakthrough = true
   if (!computeModeModifiers(state.mode).autoBreakthroughAllowed) state.autoBreakthrough = false
@@ -540,6 +598,19 @@ function repairSites(state: GameState): string[] {
     site.kind = seed.kind
     site.name = seed.name
   }
+  return warnings
+}
+
+function repairRitual(state: GameState): string[] {
+  const warnings: string[] = []
+  const validDungeons = new Set(Object.keys(state.dungeons ?? {}))
+  const seals = Array.isArray(state.ritual.seals) ? state.ritual.seals : []
+  const uniqueSeals = Array.from(new Set(seals.filter((id) => validDungeons.has(id))))
+  if (uniqueSeals.length !== seals.length) {
+    state.ritual.seals = uniqueSeals
+    warnings.push('仙缘记录中有失效来源，已清理')
+  }
+  state.ritual.blood = clamp(Number(state.ritual.blood) || 0, 0, EVIL_SACRIFICE_GOAL)
   return warnings
 }
 

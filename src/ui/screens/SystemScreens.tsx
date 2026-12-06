@@ -102,7 +102,7 @@ export function MenuScreen() {
         <div style={{ marginTop: 16, fontSize: 10, color: 'var(--muted)', lineHeight: 1.8 }}>
           当前模式：{modeName(game.mode)} · 第 {game.turn} / {game.maxTurns} 回合。
           游戏每回合自动保存在浏览器本地；换浏览器或清缓存会丢失，重要进度请用「导出存档」。
-          版本 v0.3.0 · 存档结构 v{game.schemaVersion}
+          版本 v0.4.0 · 存档结构 v{game.schemaVersion}
         </div>
       </div>
     </Sheet>
@@ -112,7 +112,7 @@ export function MenuScreen() {
 export function HelpScreen() {
   const closeModal = useGameStore((state) => state.closeModal)
   return (
-    <Sheet title="玩法说明" subtitle="v0.3 · 大地图 / 外交联盟 / 难度条件 / 材料仓库" onClose={closeModal} className="help">
+    <Sheet title="玩法说明" subtitle="v0.4 · 迷雾 / 密战 / 九仙邪祭 / 建筑升级 / 调兵" onClose={closeModal} className="help">
       <div className="help-body">
         <h4>一回合做什么</h4>
         <ul>
@@ -178,6 +178,30 @@ export function HelpScreen() {
           <li>抵达时按双方战力计算胜率，胜则破城，败则残部退回；途经险地会先结算行军损耗。</li>
           <li>守军战力 =（修士战力 + 凡兵/100）× 城防系数 ×（1 + 大阵/主将/地形加成）。</li>
         </ul>
+        <h4>战争迷雾与遣探</h4>
+        <ul>
+          <li>未探明区域被迷雾覆盖；己方城池按等级提供 8–14 格视野，都城额外 +1，行军中的军团提供 2 格视野。</li>
+          <li>敌人进入视野才能看到实时城防/守军；离开视野后保留 12 回合旧报，旧报可参考但数字可能已变。</li>
+          <li>右栏敌城面板可花 200 灵石「遣探」，探明目标周围 4 格并刷新情报。</li>
+        </ul>
+        <h4>刺杀与单挑</h4>
+        <ul>
+          <li>在城池面板或敌城面板打开「密战」。刺杀花 400 灵石，失败只伤刺客；单挑免费，但败者阵亡。</li>
+          <li>两者都要求已宣战、目标城池有详细情报，且行动者本回合未出行、未受伤。</li>
+          <li>成功率取决于双方战力、词条（影遁、剑心、煞气等）与情报新鲜度；行动前会显示预估。</li>
+        </ul>
+        <h4>九仙与邪祭</h4>
+        <ul>
+          <li><b>九仙降世</b>：首次通关 9 处不同秘境，各得 1 道仙缘；集齐 9 道即飞升胜利。</li>
+          <li><b>邪祭天开</b>：在己方城池设坛血祭，每次献祭 1000 人口换 1000 血值、忠诚 −4；累计 9000 触发邪祭胜利。</li>
+          <li>两条线与征服、盟主共主并行；顶栏与左栏实时显示进度。</li>
+        </ul>
+        <h4>建筑上限与调兵</h4>
+        <ul>
+          <li>城主府、丹房、聚灵阵等全部建筑扩到 6 级，但当前可升上限 = 城池等级 + 1：集镇 Lv.2、县城 Lv.3、郡城 Lv.4、州城 Lv.5、王城 Lv.6。</li>
+          <li>城池面板「调兵 · 驰援友城」可把修士与凡兵从一座本宗城池派往另一座；抵达后并入驻军，不触发战斗。</li>
+          <li>行军中的调兵会出现在左栏待决事务与地图上；调走的修士会卸任原官职。</li>
+        </ul>
         <h4>胜利与存档</h4>
         <ul>
           <li>胜利线二选一：亲自占领全部 25 城；或以盟主身份让联盟控制全部城池且你占其中一半以上。</li>
@@ -200,11 +224,21 @@ export function EndingScreen() {
     <div className="ending-layer">
       <div className="ending">
         <div className="kicker">天元 {yearOf(game)} 年 · {modeName(game.mode)} · 终局</div>
-        <div className={'tt' + (won ? '' : ' lost')}>{won ? (game.ending?.includes('盟主') ? '盟主共主' : '一统六域') : '道阻且长'}</div>
+        <div className={'tt' + (won ? '' : ' lost')}>
+          {won
+            ? game.ending?.includes('九仙')
+              ? '九仙降世'
+              : game.ending?.includes('邪祭')
+                ? '邪祭天开'
+                : game.ending?.includes('盟主')
+                  ? '盟主共主'
+                  : '一统六域'
+            : '道阻且长'}
+        </div>
         <div className="desc">
           {game.ending ?? (won ? '青玄宗之名，自此写入六域史册。' : '山门犹在，来日方长。')}
           <br />
-          {won ? '九仙未降，人间已定。' : '重整旗鼓，或可再战。'}
+          {won ? (game.ending?.includes('九仙') ? '九道仙缘归一，人间再无不散之宴。' : game.ending?.includes('邪祭') ? '血祭既成，六域只余一种声音。' : '九仙未降，人间已定。') : '重整旗鼓，或可再战。'}
         </div>
         <div className="stats">
           <div className="stat">
@@ -218,6 +252,14 @@ export function EndingScreen() {
           <div className="stat">
             <div className="k">盟主选举</div>
             <div className="v">{game.stats.electionsWon} 胜</div>
+          </div>
+          <div className="stat">
+            <div className="k">刺杀 / 单挑</div>
+            <div className="v">{game.stats.assassinations} / {game.stats.duelsWon}</div>
+          </div>
+          <div className="stat">
+            <div className="k">血祭</div>
+            <div className="v">{game.stats.sacrifices} 次</div>
           </div>
           <div className="stat">
             <div className="k">材料入库</div>

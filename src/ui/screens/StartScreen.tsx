@@ -60,10 +60,10 @@ export function StartScreen() {
     <div className="start-layer">
       <div className="start-panel scroll">
         <div className="start-head">
-          <div className="kicker">浏览器单机修仙 4X · v0.3</div>
+          <div className="kicker">浏览器单机修仙 4X · v0.4</div>
           <h1>九仙劫</h1>
           <p>
-            六域大地图、八方势力、盟主推选与材料经营。先定难度，再选条件——每一条都会真实进入结算。
+            六域大地图、八方势力、盟主推选、战争迷雾与九仙/邪祭两条飞升之路。先定难度，再选条件——每一条都会真实进入结算。
           </p>
         </div>
 

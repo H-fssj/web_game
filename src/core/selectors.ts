@@ -56,6 +56,7 @@ import { charactersInCity } from './state'
 import { hexDistance } from './hex'
 import { findPath } from './pathfinding'
 import { allianceOf, areAllied, diploPair, relationOf } from './diplomacy'
+import { EVIL_SACRIFICE_GOAL, NINE_IMMORTALS_GOAL } from './data/victories'
 
 /* ------------------------------------------------------------------ */
 /* 开局模式                                                            */
@@ -645,6 +646,13 @@ export interface VictoryProgress {
     playerShare: number
     enabled: boolean
   }
+  /** v0.4：九仙降世与邪祭天开 */
+  ritual: {
+    immortalSeals: number
+    immortalGoal: number
+    blood: number
+    bloodGoal: number
+  }
 }
 
 export function victoryProgress(state: GameState): VictoryProgress {
@@ -662,6 +670,12 @@ export function victoryProgress(state: GameState): VictoryProgress {
       leader: !!alliance && alliance.leaderId === state.playerId,
       playerShare: allianceCities > 0 ? owned / allianceCities : 0,
       enabled: modeModifiers(state).allianceVictory,
+    },
+    ritual: {
+      immortalSeals: state.ritual.seals.length,
+      immortalGoal: NINE_IMMORTALS_GOAL,
+      blood: state.ritual.blood,
+      bloodGoal: EVIL_SACRIFICE_GOAL,
     },
   }
 }
@@ -683,11 +697,15 @@ export interface BuildOption {
 export function buildOption(state: GameState, city: City, key: BuildingKey): BuildOption {
   const def = BUILDINGS[key]
   const current = city.buildings[key] ?? 0
-  const maxLevel = buildingMaxLevel(def)
+  const maxLevel = buildingMaxLevel(def, city.level)
   const nextLevel = Math.min(current + 1, maxLevel)
   let reason: string | null = null
-  if (current >= maxLevel) reason = '已达最高等级'
-  else if (city.queue.length >= 2) reason = '建造队列已满'
+  if (current >= maxLevel) {
+    reason =
+      maxLevel < def.cost.length
+        ? '需先扩建城池（当前上限 Lv.' + maxLevel + '）'
+        : '已达最高等级'
+  } else if (city.queue.length >= 2) reason = '建造队列已满'
   else if (current === 0 && usedSlots(city) >= CITY_LEVELS[city.level].slots) reason = '槽位已满'
   else if (city.owner && state.factions[city.owner] && state.factions[city.owner].resources.stone < def.cost[nextLevel - 1]) {
     reason = '灵石不足'

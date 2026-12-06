@@ -11,6 +11,8 @@ import { rollRandomEvent, triggerBeastTide } from './events'
 import { runDiplomacyTurn } from './diplomacy'
 import { allianceOf } from '../diplomacy'
 import { modeModifiers, victoryProgress } from '../selectors'
+import { EVIL_SACRIFICE_GOAL, NINE_IMMORTALS_GOAL } from '../data/victories'
+import { refreshFog } from './fog'
 
 export interface TurnReport {
   messages: string[]
@@ -43,8 +45,8 @@ function refreshFactionStatus(state: GameState): void {
   }
 }
 
-function checkVictory(state: GameState): void {
-  if (state.status !== 'playing') return
+export function checkVictory(state: GameState): string | null {
+  if (state.status !== 'playing') return state.ending
   const all = Object.values(state.cities)
   const owned = all.filter((city) => city.owner === state.playerId).length
   const progress = victoryProgress(state)
@@ -54,7 +56,7 @@ function checkVictory(state: GameState): void {
     state.status = 'won'
     state.ending = '一统六域 · 霸业达成'
     addLog(state, '青岚大陆尽归青玄宗，六域一统。', 'good')
-    return
+    return state.ending
   }
 
   if (
@@ -68,20 +70,38 @@ function checkVictory(state: GameState): void {
     state.status = 'won'
     state.ending = '盟主共主 · ' + (alliance?.name ?? '盟约') + '定鼎六域'
     addLog(state, '「' + (alliance?.name ?? '盟约') + '」尽取六域，青玄宗以盟主之位共主天下。', 'good')
-    return
+    return state.ending
+  }
+
+  if (state.ritual.seals.length >= NINE_IMMORTALS_GOAL) {
+    state.ritual.nineImmortalsTurn = state.turn
+    state.status = 'won'
+    state.ending = '九仙降世 · 仙缘归一'
+    addLog(state, '九道仙缘齐聚天枢峰，九仙法相自云海而降，青玄宗白日飞升。', 'good')
+    return state.ending
+  }
+
+  if (state.ritual.blood >= EVIL_SACRIFICE_GOAL) {
+    state.ritual.evilSacrificeTurn = state.turn
+    state.status = 'won'
+    state.ending = '邪祭天开 · 血染六域'
+    addLog(state, '九千血值为引，邪祭之门洞开；青玄宗以血为盟，坐上六域白骨王座。', 'good')
+    return state.ending
   }
 
   if (owned === 0) {
     state.status = 'lost'
     state.ending = '山门倾覆'
     addLog(state, '青玄宗失去最后一座城池，道统断绝。', 'bad')
-    return
+    return state.ending
   }
   if (state.turn > state.maxTurns) {
     state.status = 'lost'
     state.ending = state.maxTurns + ' 年期满 · 天下未定'
     addLog(state, state.maxTurns + ' 年期满，六域仍未一统。', 'bad')
+    return state.ending
   }
+  return null
 }
 
 export function endTurn(state: GameState): TurnReport {
@@ -111,6 +131,7 @@ export function endTurn(state: GameState): TurnReport {
   if (tide) messages.push(tide)
 
   refreshFactionStatus(state)
+  refreshFog(state)
   checkVictory(state)
 
   return { messages }

@@ -13,6 +13,7 @@ import { makeId } from '../state'
 import { chance, randInt } from '../rng'
 import { addLog } from './log'
 import { clearOfficialRefs } from './build'
+import { revealFogForFaction } from '../fog'
 
 export const LEGION_SPEED = 6
 
@@ -49,6 +50,11 @@ export interface DispatchResult {
   arriveTurn: number
 }
 
+export interface DispatchOptions {
+  /** attack = 出征敌城；reinforce = 驰援己方城池（不触发战斗） */
+  intent?: 'attack' | 'reinforce'
+}
+
 export function dispatchLegion(
   state: GameState,
   factionId: FactionId,
@@ -56,13 +62,17 @@ export function dispatchLegion(
   toCityId: CityId,
   charIds: string[],
   militia: number,
+  options: DispatchOptions = {},
 ): DispatchResult {
   const fail = (error: string): DispatchResult => ({ error, legionId: null, arriveTurn: 0 })
   const from = state.cities[fromCityId]
   const to = state.cities[toCityId]
+  const intent = options.intent ?? 'attack'
   if (!from) return fail('出发城池不存在')
   if (!to) return fail('目标城池不存在')
   if (from.owner !== factionId) return fail('不是你的城池')
+  if (from.id === to.id) return fail('目标不能是出发城池')
+  if (intent === 'reinforce' && to.owner !== factionId) return fail('只能驰援己方城池')
   if (charIds.length === 0 && militia < 50) return fail('至少需要一名修士或五十凡兵')
   if (militia < 0 || militia > from.garrison.militia) return fail('凡兵数量不合法')
 
@@ -113,21 +123,31 @@ export function dispatchLegion(
   addLog(
     state,
     (state.factions[factionId]?.name ?? '势力') +
-      ' 自 ' +
-      from.name +
-      ' 发兵 ' +
+      (intent === 'reinforce' ? ' 自 ' + from.name + ' 调兵驰援 ' + to.name : ' 自 ' + from.name + ' 发兵 ' + to.name) +
+      '：' +
       (names.length > 0 ? names.join('、') : '守备营') +
       troops +
-      '，进军 ' +
-      to.name +
       '，途经 ' +
       (terrains.length > 0 ? terrains.join('、') : '平原') +
       '，预计 ' +
       travel.turns +
       ' 回合后抵达。',
-    'war',
+    intent === 'reinforce' ? 'info' : 'war',
   )
+  revealFogForFaction(state, factionId)
   return { error: null, legionId, arriveTurn: state.turn + travel.turns }
+}
+
+/** 己方城池之间调兵：复用军团行军，抵达后并入驻军。 */
+export function dispatchReinforcement(
+  state: GameState,
+  factionId: FactionId,
+  fromCityId: CityId,
+  toCityId: CityId,
+  charIds: string[],
+  militia: number,
+): DispatchResult {
+  return dispatchLegion(state, factionId, fromCityId, toCityId, charIds, militia, { intent: 'reinforce' })
 }
 
 /**

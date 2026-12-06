@@ -25,6 +25,7 @@ import { dispatchLegion } from './movement'
 import { roleCharacter } from './characters'
 import { addLog } from './log'
 import { chance } from '../rng'
+import { aiCraftTurn } from './aiCraft'
 
 const BUILD_PRIORITY: BuildingKey[] = [
   'manor',
@@ -213,6 +214,7 @@ export function runAiFaction(state: GameState, factionId: FactionId): void {
   adjustTax(state, factionId, cities)
   buildOnce(state, factionId, cities)
   upgradeOnce(state, factionId, cities)
+  if (chance(state, 0.4)) aiCraftTurn(state, factionId)
   breakthroughOnce(state, factionId)
   const attacked = considerAttack(state, factionId, cities)
   if (!attacked) awardOnce(state, factionId)

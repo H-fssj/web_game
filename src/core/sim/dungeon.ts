@@ -16,6 +16,7 @@ import { makeId } from '../state'
 import { nextFloat, pickOne, pickWeighted, randInt } from '../rng'
 import { addLog } from './log'
 import { addHistory } from './characters'
+import { grantImmortalSeal } from './ritual'
 
 export interface ExploreResult {
   ok: boolean
@@ -134,11 +135,13 @@ export function exploreDungeon(
 
   dungeon.clears += 1
   state.stats.dungeonsCleared += 1
+  const gotSeal = grantImmortalSeal(state, dungeon.id, dungeon.name)
   const loot: string[] = [materialId ? materialName(materialId) + ' ×' + materialAmount : '若干材料', '灵石 +' + stone]
   if (itemId) {
     const item = state.items[itemId]
     if (item) loot.push('「' + itemDisplayName(item) + '」')
   }
+  if (gotSeal) loot.push('仙缘 +1')
   const message = '闯「' + dungeon.name + '」成功！' + loot.join('，') + '，参战弟子修为 +' + expGain
   addLog(state, message, 'good')
   return {

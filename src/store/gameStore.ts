@@ -19,6 +19,8 @@ export type ModalState =
   | { kind: 'character'; charId: CharId }
   | { kind: 'breakthrough'; charId: CharId }
   | { kind: 'attack'; fromCityId: CityId; toCityId?: CityId }
+  | { kind: 'reinforce'; fromCityId: CityId }
+  | { kind: 'covert'; cityId?: CityId; targetCityId?: CityId }
   | { kind: 'craft'; cityId: CityId }
   | { kind: 'dungeon'; cityId?: CityId; dungeonId?: string }
   | { kind: 'warehouse' }

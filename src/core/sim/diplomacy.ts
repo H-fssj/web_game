@@ -498,6 +498,49 @@ function driftRelations(state: GameState): void {
   }
 }
 
+/**
+ * AI 之间的完整联盟网络：AI 会主动拉拢关系尚可的其他 AI（不替玩家做决定），
+ * 双方各自至多一个联盟；若一方已有联盟则并入，双方都没有则新立盟约。
+ * 玩家仍通过外交使节决定是否与 AI 结盟。
+ */
+export function aiConsiderAlliance(state: GameState, factionId: FactionId): boolean {
+  const faction = state.factions[factionId]
+  if (!faction || !faction.alive || !faction.ai) return false
+  const candidates = Object.values(state.factions)
+    .filter(
+      (other) =>
+        other.id !== factionId &&
+        other.alive &&
+        !other.isPlayer &&
+        !areAllied(state, factionId, other.id) &&
+        diploPair(state, factionId, other.id).status === 'peace' &&
+        relationOf(state, factionId, other.id) >= 25,
+    )
+    .sort((a, b) => relationOf(state, factionId, b.id) - relationOf(state, factionId, a.id))
+  for (const candidate of candidates) {
+    const fromAlliance = allianceOf(state, factionId)
+    const toAlliance = allianceOf(state, candidate.id)
+    if (fromAlliance && toAlliance && fromAlliance.id !== toAlliance.id) continue
+    const alliance = fromAlliance ?? toAlliance
+    if (alliance && alliance.members.length >= ALLIANCE_MAX_MEMBERS) continue
+    if (!alliance) {
+      createAlliance(state, factionId, [candidate.id])
+      addRelation(state, factionId, candidate.id, 12)
+      return true
+    }
+    if (!alliance.members.includes(factionId)) joinAlliance(state, alliance, factionId)
+    if (!alliance.members.includes(candidate.id)) joinAlliance(state, alliance, candidate.id)
+    addRelation(state, factionId, candidate.id, 12)
+    addLog(
+      state,
+      faction.name + ' 与 ' + candidate.name + ' 缔结盟约，共入「' + alliance.name + '」。',
+      'good',
+    )
+    return true
+  }
+  return false
+}
+
 function maybeAiDiplomacy(state: GameState, factionId: FactionId): void {
   const faction = state.factions[factionId]
   if (!faction || !faction.alive || !faction.ai) return
@@ -552,6 +595,11 @@ function maybeAiDiplomacy(state: GameState, factionId: FactionId): void {
       const picked = pickOne(state, candidates)
       declareWar(state, factionId, picked.id)
     }
+  }
+
+  // AI 之间的联盟网络：关系尚可的 AI 会主动抱团；不与玩家自动结盟
+  if (state.turn >= 8 && chance(state, 0.05 * aggression)) {
+    aiConsiderAlliance(state, factionId)
   }
 }
 

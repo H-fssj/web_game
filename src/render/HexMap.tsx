@@ -9,8 +9,9 @@ import type { GameState } from '../core/types'
 import { MAP_COLS, MAP_ROWS, REGIONS, RIVERS, ROAD_PAIRS, TERRAIN_GRID } from '../core/data/map'
 import { TERRAINS } from '../core/data/terrain'
 import { findPath } from '../core/pathfinding'
-import { hexPolygonPoints, type Pixel } from '../core/hex'
+import { hexKey, hexPolygonPoints, type Pixel } from '../core/hex'
 import { factionColor, factionName } from '../core/selectors'
+import { cityIntelLevel, legionCurrentHex, visibleHexKeys } from '../core/fog'
 import { computeTerritory } from './territory'
 import { shade, tileNoise } from './colors'
 
@@ -119,6 +120,28 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
   const cityPoints = new Map(cities.map((city) => [city.id, point(city.hex.c, city.hex.r)]))
   const territory = computeTerritory(cities)
   const legions = Object.values(game.legions)
+  const visible = visibleHexKeys(game, game.playerId)
+  const fogCells: ReactNode[] = []
+  for (let r = 0; r < MAP_ROWS; r++) {
+    for (let c = 0; c < MAP_COLS; c++) {
+      const key = c + ',' + r
+      const explored = !!game.fog?.[key]
+      const visibleHere = visible.has(key)
+      if (explored && visibleHere) continue
+      const p = point(c, r)
+      const unknown = !explored
+      fogCells.push(
+        <polygon
+          key={'fog-' + key}
+          points={hexPolygonPoints(p, R)}
+          fill={unknown ? '#030605' : '#050a08'}
+          fillOpacity={unknown ? 0.96 : 0.5}
+          stroke={unknown ? 'rgba(255,255,255,0.015)' : 'rgba(122,164,186,0.035)'}
+          strokeWidth={0.5}
+        />,
+      )
+    }
+  }
   const markerR = Math.max(5.5, Math.min(13, R * 0.5))
   const labelH = Math.max(12, Math.min(19, R * 0.7))
   const showLabels = R >= 6.5
@@ -294,6 +317,7 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
 
         <g className="map-sites">
           {Object.values(game.sites).map((site) => {
+            if (!game.fog?.[hexKey(site.hex)]) return null
             const p = point(site.hex.c, site.hex.r)
             const size = Math.max(3.4, R * 0.17)
             return (
@@ -317,6 +341,7 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
 
         <g className="map-dungeons">
           {Object.values(game.dungeons).map((dungeon) => {
+            if (!game.fog?.[hexKey(dungeon.hex)]) return null
             const p = point(dungeon.hex.c, dungeon.hex.r)
             const size = Math.max(5, R * 0.26)
             const color = DUNGEON_TIER_COLORS[dungeon.tier - 1] ?? '#8a6fb0'
@@ -352,8 +377,14 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
           })}
         </g>
 
+        <g className="map-fog" pointerEvents="none">
+          {fogCells}
+        </g>
+
         <g className="map-legions">
           {legions.map((legion) => {
+            const currentHex = legionCurrentHex(legion, game.turn)
+            if (legion.factionId !== game.playerId && !visible.has(hexKey(currentHex))) return null
             const from = cityPoints.get(legion.fromCityId)
             const to = cityPoints.get(legion.targetCityId)
             if (!from || !to) return null
@@ -396,7 +427,9 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
           {cities.map((city) => {
             const p = cityPoints.get(city.id)
             if (!p) return null
-            const color = factionColor(game, city.owner)
+            const intel = cityIntelLevel(game, city, game.playerId, visible)
+            const known = intel !== 'unknown'
+            const color = known ? factionColor(game, city.owner) : '#4b554d'
             const selected = city.id === selectedCityId
             const ownCity = city.owner === game.playerId
             const labelWidth = Math.max(30, city.name.length * 13 + 14)
@@ -411,14 +444,16 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
                 }}
               >
                 <title>
-                  {city.name +
-                    ' · ' +
-                    city.level +
-                    ' 级 · ' +
-                    factionName(game, city.owner) +
-                    ' · 人口 ' +
-                    Math.round(city.population) +
-                    (ownCity ? ' · 点击进入城池' : ' · 点击查看敌情')}
+                  {known
+                    ? city.name +
+                      ' · ' +
+                      city.level +
+                      ' 级 · ' +
+                      factionName(game, city.owner) +
+                      ' · 人口 ' +
+                      Math.round(city.population) +
+                      (ownCity ? ' · 点击进入城池' : intel === 'visible' ? ' · 点击查看敌情' : ' · 旧报，点击遣探')
+                    : '未探明的城池 · 点击查看'}
                 </title>
                 {selected ? (
                   <>
@@ -426,10 +461,10 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
                     <circle cx={p.x} cy={p.y} r={markerR + 5} fill="rgba(201,169,97,.1)" />
                   </>
                 ) : null}
-                {city.isCapital ? (
+                {city.isCapital && known ? (
                   <circle cx={p.x} cy={p.y} r={markerR + 4} fill="none" stroke={color} strokeWidth={1} opacity={0.55} />
                 ) : null}
-                <circle cx={p.x} cy={p.y} r={markerR} fill="rgba(5,9,7,.88)" stroke={color} strokeWidth={1.6} />
+                <circle cx={p.x} cy={p.y} r={markerR} fill="rgba(5,9,7,.88)" stroke={color} strokeWidth={1.6} opacity={known ? 1 : 0.55} />
                 <rect
                   x={p.x - markerR * 0.35}
                   y={p.y - markerR * 0.35}
@@ -437,9 +472,9 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
                   height={markerR * 0.7}
                   transform={'rotate(45 ' + p.x + ' ' + p.y + ')'}
                   fill={color}
-                  opacity={0.9}
+                  opacity={known ? 0.9 : 0.4}
                 />
-                {showLabels ? (
+                {showLabels && known ? (
                   <>
                     <rect
                       x={p.x - labelWidth / 2}

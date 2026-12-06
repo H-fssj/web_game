@@ -10,6 +10,8 @@ import { CityScreen } from '../ui/screens/CityScreen'
 import { CharacterScreen } from '../ui/screens/CharacterScreen'
 import { BreakthroughScreen } from '../ui/screens/BreakthroughScreen'
 import { AttackScreen } from '../ui/screens/AttackScreen'
+import { ReinforceScreen } from '../ui/screens/ReinforceScreen'
+import { CovertScreen } from '../ui/screens/CovertScreen'
 import { CraftScreen } from '../ui/screens/CraftScreen'
 import { DungeonScreen } from '../ui/screens/DungeonScreen'
 import { StartScreen } from '../ui/screens/StartScreen'
@@ -60,6 +62,10 @@ export function App() {
       {ui.modal?.kind === 'breakthrough' ? <BreakthroughScreen charId={ui.modal.charId} /> : null}
       {ui.modal?.kind === 'attack' ? (
         <AttackScreen fromCityId={ui.modal.fromCityId} initialTargetId={ui.modal.toCityId} />
+      ) : null}
+      {ui.modal?.kind === 'reinforce' ? <ReinforceScreen fromCityId={ui.modal.fromCityId} /> : null}
+      {ui.modal?.kind === 'covert' ? (
+        <CovertScreen cityId={ui.modal.cityId} targetCityId={ui.modal.targetCityId} />
       ) : null}
       {ui.modal?.kind === 'craft' ? <CraftScreen cityId={ui.modal.cityId} /> : null}
       {ui.modal?.kind === 'dungeon' ? (

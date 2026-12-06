@@ -10,12 +10,15 @@ import { REALMS } from './data/realms'
 import { fmtInt } from './format'
 import { breakthroughPreview, modeModifiers, roleRequiredRealm } from './selectors'
 import { addLog } from './sim/log'
-import { endTurn } from './sim/turn'
+import { endTurn, checkVictory } from './sim/turn'
 import { cancelConstruction, startConstruction } from './sim/build'
 import { attemptBreakthrough, bulkBreakthrough } from './sim/cultivation'
 import { startCityUpgrade } from './sim/cityUpgrade'
-import { dispatchLegion } from './sim/movement'
+import { dispatchLegion, dispatchReinforcement } from './sim/movement'
 import { exploreDungeon } from './sim/dungeon'
+import { assassinate, duel } from './sim/covert'
+import { scoutCity } from './sim/fog'
+import { sacrificeCity } from './sim/ritual'
 import { buyMaterial, craftItem, equipItem, sellMaterial, unequipItem, usePill } from './sim/crafting'
 import {
   acceptDiploOffer,
@@ -174,6 +177,56 @@ function execute(state: GameState, command: Command, messages: string[]): string
       return result.error
     }
 
+    case 'sendReinforcement': {
+      const from = state.cities[command.fromCityId]
+      if (!from) return '出发城池不存在'
+      if (from.owner !== playerId) return '不是你的城池'
+      const target = state.cities[command.toCityId]
+      if (!target) return '目标城池不存在'
+      if (target.owner !== playerId) return '只能驰援己方城池'
+      const result = dispatchReinforcement(
+        state,
+        playerId,
+        command.fromCityId,
+        command.toCityId,
+        command.charIds,
+        command.militia,
+      )
+      if (result.error) return result.error
+      messages.push('已从 ' + from.name + ' 调兵驰援 ' + target.name + '，预计 ' + Math.max(0, result.arriveTurn - state.turn) + ' 回合抵达')
+      return null
+    }
+
+    case 'scout': {
+      const error = scoutCity(state, playerId, command.fromCityId, command.targetCityId)
+      if (error) return error
+      messages.push('已遣细作侦察 ' + (state.cities[command.targetCityId]?.name ?? '目标城池'))
+      return null
+    }
+
+    case 'assassinate': {
+      const result = assassinate(state, playerId, command.fromCityId, command.assassinId, command.targetCharId)
+      if (!result.ok) return result.error
+      messages.push(result.message)
+      return null
+    }
+
+    case 'duel': {
+      const result = duel(state, playerId, command.fromCityId, command.championId, command.targetCharId)
+      if (!result.ok) return result.error
+      messages.push(result.message)
+      return null
+    }
+
+    case 'sacrifice': {
+      const error = sacrificeCity(state, playerId, command.cityId)
+      if (error) return error
+      messages.push('血祭完成：血值 +1000')
+      const ending = checkVictory(state)
+      if (ending) messages.push('终局：' + ending)
+      return null
+    }
+
     case 'breakthrough': {
       const character = state.characters[command.charId]
       if (!character) return '修士不存在'
@@ -204,6 +257,8 @@ function execute(state: GameState, command: Command, messages: string[]): string
       const result = exploreDungeon(state, playerId, command.cityId, command.dungeonId, command.charIds)
       if (!result.ok) return result.error
       messages.push(result.message)
+      const ending = checkVictory(state)
+      if (ending) messages.push('终局：' + ending)
       return null
     }
 

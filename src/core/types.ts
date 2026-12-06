@@ -181,6 +181,26 @@ export interface Dungeon {
 /* 外交                                                                */
 /* ------------------------------------------------------------------ */
 
+/**
+ * 战争迷雾：只记录「已经探明」的格，未出现的格视为未知。
+ * 键为 hexKey(c,r)，值为 1，便于 JSON 存档与旧档补字段。
+ */
+export type FogMap = Record<string, 1>
+
+/** 城池情报：最后一次遣探的回合。0 / 缺失表示从未探明 */
+export type IntelMap = Record<CityId, number>
+
+/** 九仙 / 邪祭两条仪式胜利线的进度 */
+export interface RitualState {
+  /** 已取得的「仙缘」来源（秘境 ID，去重）；集齐 9 道即九仙降世 */
+  seals: DungeonId[]
+  /** 邪祭血值；达到 9000 即邪祭天开 */
+  blood: number
+  /** 达成胜利的回合，便于终局展示 */
+  nineImmortalsTurn: number | null
+  evilSacrificeTurn: number | null
+}
+
 export type DiploStatus = 'peace' | 'war'
 
 /** 无向关系，键为 [a,b].sort().join('|') */
@@ -411,6 +431,12 @@ export interface GameStats {
   peaceMade: number
   /** 累计获得的材料份数 */
   materialsGathered: number
+  /** 刺杀成功次数 */
+  assassinations: number
+  /** 单挑胜利次数 */
+  duelsWon: number
+  /** 邪祭献祭次数 */
+  sacrifices: number
 }
 
 export interface GameState {
@@ -435,6 +461,12 @@ export interface GameState {
   dungeons: Record<DungeonId, Dungeon>
   /** 所有已炼制的成品，归属由 factionId 决定；装配状态由角色的 equipment 反查 */
   items: Record<ItemId, Item>
+  /** 战争迷雾：已探明格 hexKey → 1 */
+  fog: FogMap
+  /** 城池情报：最后遣探回合 */
+  intel: IntelMap
+  /** 九仙 / 邪祭胜利线 */
+  ritual: RitualState
   /** 势力两两关系，键为 [a,b].sort().join('|') */
   diplomacy: Record<string, DiploPair>
   /** 联盟，按 id 索引 */
@@ -465,6 +497,11 @@ export type Command =
   | { kind: 'assign'; cityId: CityId; role: OfficialRole; charId: CharId | null }
   | { kind: 'award'; charId: CharId }
   | { kind: 'sendLegion'; fromCityId: CityId; toCityId: CityId; charIds: CharId[]; militia: number }
+  | { kind: 'sendReinforcement'; fromCityId: CityId; toCityId: CityId; charIds: CharId[]; militia: number }
+  | { kind: 'scout'; fromCityId: CityId; targetCityId: CityId }
+  | { kind: 'assassinate'; fromCityId: CityId; assassinId: CharId; targetCharId: CharId }
+  | { kind: 'duel'; fromCityId: CityId; championId: CharId; targetCharId: CharId }
+  | { kind: 'sacrifice'; cityId: CityId }
   | { kind: 'breakthrough'; charId: CharId }
   | { kind: 'breakthroughAll' }
   | { kind: 'setAutoBreakthrough'; enabled: boolean }

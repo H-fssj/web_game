@@ -31,8 +31,10 @@ import { randomName } from './data/names'
 import { CITY_LEVELS } from './data/cityLevels'
 import { DEFAULT_MODE, computeModeModifiers, modeName, normalizeMode } from './data/modes'
 import { pickWeighted, randInt } from './rng'
+import { hexKey } from './hex'
+import { revealFogForFaction, visibleHexKeys } from './fog'
 
-export const SCHEMA_VERSION = 3
+export const SCHEMA_VERSION = 4
 export const MAX_TURNS = 180
 
 /** 年号：天元 N 年 */
@@ -173,6 +175,9 @@ export function createInitialState(seedInput: number, modeInput?: GameMode): Gam
     sites: {},
     dungeons: createDungeons(),
     items: {},
+    fog: {},
+    intel: {},
+    ritual: { seals: [], blood: 0, nineImmortalsTurn: null, evilSacrificeTurn: null },
     diplomacy: createDiplomacy(),
     alliances: {},
     diplomacyOffers: [],
@@ -196,6 +201,9 @@ export function createInitialState(seedInput: number, modeInput?: GameMode): Gam
       electionsWon: 0,
       peaceMade: 0,
       materialsGathered: 0,
+      assassinations: 0,
+      duelsWon: 0,
+      sacrifices: 0,
     },
   }
 
@@ -261,6 +269,14 @@ export function createInitialState(seedInput: number, modeInput?: GameMode): Gam
       kind: seedSite.kind,
       name: seedSite.name,
     }
+  }
+
+  // v0.4：开局先按己方城池点亮迷雾，并为视野内的非己方城池记下首份情报
+  revealFogForFaction(state, PLAYER_ID)
+  const openingVisible = visibleHexKeys(state, PLAYER_ID)
+  for (const city of Object.values(state.cities)) {
+    if (city.owner === PLAYER_ID) continue
+    if (openingVisible.has(hexKey(city.hex))) state.intel[city.id] = 1
   }
 
   for (const seedChar of CHARACTER_SEEDS) {

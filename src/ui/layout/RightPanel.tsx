@@ -30,6 +30,8 @@ import { realmLabel } from '../../core/data/realms'
 import { COMPREHENSIONS, ROOTS, TRAITS } from '../../core/data/attributes'
 import { BUILDINGS } from '../../core/data/buildings'
 import { CITY_LEVELS } from '../../core/data/cityLevels'
+import { SCOUT_COST } from '../../core/data/victories'
+import { cityIntelLevel, hasCityDetailIntel, hasCityGarrisonIntel, hasCityLiveIntel, intelAge } from '../../core/fog'
 import { charactersInCity } from '../../core/state'
 import { fmtInt, fmtPct, fmtSigned } from '../../core/format'
 import { Bar, Empty, KV, Section, StatCell, Tag } from '../components/Basics'
@@ -130,6 +132,12 @@ function OwnCityTab({ game, city }: { game: GameState; city: City }) {
         <Btn tone="dim" disabled={!isOwn} onClick={() => openModal({ kind: 'attack', fromCityId: city.id })}>
           出征
         </Btn>
+        <Btn tone="dim" disabled={!isOwn} onClick={() => openModal({ kind: 'reinforce', fromCityId: city.id })}>
+          调兵
+        </Btn>
+        <Btn tone="dim" disabled={!isOwn} onClick={() => openModal({ kind: 'covert', cityId: city.id })}>
+          密战
+        </Btn>
       </div>
     </>
   )
@@ -141,97 +149,176 @@ function OwnCityTab({ game, city }: { game: GameState; city: City }) {
  */
 function EnemyCityTab({ game, city }: { game: GameState; city: City }) {
   const openModal = useGameStore((state) => state.openModal)
+  const dispatch = useGameStore((state) => state.dispatch)
+  const intel = cityIntelLevel(game, city)
+  const detailed = hasCityLiveIntel(intel)
+  const intelKnown = hasCityDetailIntel(intel)
+  const garrisonIntel = hasCityGarrisonIntel(intel)
+  const age = intelAge(game, city)
   const level = CITY_LEVELS[city.level]
   const economy = cityEconomy(game, city)
   const defense = cityDefensePower(game, city)
-  const garrison = charactersInCity(game, city.id)
+  const garrison = garrisonIntel ? charactersInCity(game, city.id) : []
   const garrisonPower = garrison.reduce((sum, character) => sum + charPower(game, character), 0)
-  const built = Object.entries(city.buildings).filter(([, value]) => !!value && value > 0)
+  const built = detailed ? Object.entries(city.buildings).filter(([, value]) => !!value && value > 0) : []
   const nearby = nearestOwnCity(game, city)
   const eta = nearby ? travelTurns(game, nearby.city.id, city.id) : 0
   const stance = city.owner ? factionStance(game, city.owner) : null
-  const canMarch = !!nearby && stance !== 'alliance'
+  const canMarch = !!nearby && intelKnown && stance !== 'alliance'
   const marchHint = !nearby
     ? '本宗已无城池可以发兵'
-    : stance === 'alliance'
-      ? '盟友城池不可攻打'
-      : stance !== 'war' && stance !== null
-        ? '尚未宣战，请先在外交页宣战'
-        : '从「' + (nearby?.city.name ?? '') + '」发兵攻打' + city.name
+    : !intelKnown
+      ? '情报不足：先派细作遣探，再决定是否出征'
+      : stance === 'alliance'
+        ? '盟友城池不可攻打'
+        : stance !== 'war' && stance !== null
+          ? '尚未宣战，请先在外交页宣战'
+          : '从「' + (nearby?.city.name ?? '') + '」发兵攻打' + city.name
+  const displayName = intel === 'unknown' ? '未探明的城池' : city.name
+  const scout = () => {
+    if (!nearby) return
+    dispatch({ kind: 'scout', fromCityId: nearby.city.id, targetCityId: city.id })
+  }
 
   return (
     <>
       <div className="cityhead">
-        <span className="big">{city.name}</span>
-        <span className="lv">{level.name}</span>
-        <span className="own" style={{ color: factionColor(game, city.owner) }}>
-          {factionName(game, city.owner)}
-        </span>
+        <span className="big">{displayName}</span>
+        {intel === 'unknown' ? <span className="lv">未知</span> : <span className="lv">{level.name}</span>}
+        {intel !== 'unknown' ? (
+          <span className="own" style={{ color: factionColor(game, city.owner) }}>
+            {factionName(game, city.owner)}
+          </span>
+        ) : null}
       </div>
 
-      <div className="citygrid">
-        <StatCell k="人口" v={fmtInt(city.population)} d={fmtPct(city.population / economy.popCap) + ' 上限'} />
-        <StatCell k="城防" v={fmtInt(defense)} d={'系数 ' + economy.defense.toFixed(1)} />
-        <StatCell k="守军修士" v={garrison.length + ' 名'} d={'战力 ' + fmtInt(garrisonPower)} />
-        <StatCell k="凡兵" v={fmtInt(city.garrison.militia)} d="守备" />
-      </div>
+      {intel !== 'visible' ? (
+        <div className={'intel-banner' + (detailed ? '' : ' dim')}>
+          {intel === 'stale'
+            ? '旧报：' + (age ?? 0) + ' 回合前探明。守军数字可能已变，城防与建筑不可靠。'
+            : intel === 'explored'
+              ? '只知此处有一座城，城防、守军与内政均未探明。'
+              : '此地仍被战争迷雾覆盖。'}
+        </div>
+      ) : (
+        <div className="intel-banner live">实时情报：视野内，城防与守军可信。</div>
+      )}
 
-      <Section title="进军路线" note={nearby ? '可出征' : '无可出征城池'}>
-        {nearby ? (
-          <>
-            <KV k="出发城池" v={nearby.city.name} />
-            <KV k="距离" v={nearby.distance + ' 格'} />
-            <KV k="预计抵达" v={eta >= 999 ? '无路可达' : eta + ' 回合'} tone="gold" />
-            <div className="tags" style={{ marginTop: 8 }}>
-              <Tag>{city.specialty}</Tag>
-              <Tag tone="gold">{level.slots} 槽位</Tag>
-              {city.isCapital ? <Tag tone="gold">宗门山门</Tag> : null}
-              {city.owner ? (
-                <Tag tone={factionStance(game, city.owner) === 'war' ? 'red' : factionStance(game, city.owner) === 'alliance' ? 'gold' : undefined}>
-                  {stanceName(factionStance(game, city.owner))}
-                </Tag>
-              ) : (
-                <Tag>无主城池</Tag>
-              )}
+      {intel === 'unknown' || intel === 'explored' ? (
+        <>
+          <div className="citygrid">
+            <StatCell k="位置" v={city.hex.c + ',' + city.hex.r} d="已探明坐标" />
+            <StatCell k="规模" v="未知" d="需遣探" />
+            <StatCell k="守军" v="未知" d="需遣探" />
+            <StatCell k="城防" v="未知" d="需遣探" />
+          </div>
+          <Section title="进军路线" note={nearby ? '先遣探' : '无可出征城池'}>
+            {nearby ? (
+              <>
+                <KV k="出发城池" v={nearby.city.name} />
+                <KV k="距离" v={nearby.distance + ' 格'} />
+                <KV k="预计抵达" v={eta >= 999 ? '无路可达' : eta + ' 回合'} tone="gold" />
+              </>
+            ) : (
+              <Empty>本宗已无城池可以发兵</Empty>
+            )}
+          </Section>
+          <div className="btnrow">
+            <Btn tone="gold" disabled={!nearby} title={'耗 ' + SCOUT_COST + ' 灵石，探明城池并刷新情报'} onClick={scout}>
+              遣探（{SCOUT_COST} 灵石）
+            </Btn>
+            <Btn tone="dim" disabled={!canMarch} title={marchHint} onClick={() => nearby && openModal({ kind: 'attack', fromCityId: nearby.city.id, toCityId: city.id })}>
+              出征
+            </Btn>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="citygrid">
+            <StatCell k="人口" v={fmtInt(city.population)} d={fmtPct(city.population / economy.popCap) + ' 上限'} />
+            <StatCell k="城防" v={fmtInt(defense)} d={'系数 ' + economy.defense.toFixed(1)} />
+            <StatCell k="守军修士" v={garrison.length + ' 名'} d={'战力 ' + fmtInt(garrisonPower)} />
+            <StatCell k="凡兵" v={fmtInt(city.garrison.militia)} d={detailed ? '守备' : '旧报'} />
+          </div>
+
+          <Section title="进军路线" note={nearby ? '可出征' : '无可出征城池'}>
+            {nearby ? (
+              <>
+                <KV k="出发城池" v={nearby.city.name} />
+                <KV k="距离" v={nearby.distance + ' 格'} />
+                <KV k="预计抵达" v={eta >= 999 ? '无路可达' : eta + ' 回合'} tone="gold" />
+                <div className="tags" style={{ marginTop: 8 }}>
+                  <Tag>{city.specialty}</Tag>
+                  <Tag tone="gold">{level.slots} 槽位</Tag>
+                  {city.isCapital ? <Tag tone="gold">宗门山门</Tag> : null}
+                  {city.owner ? (
+                    <Tag tone={factionStance(game, city.owner) === 'war' ? 'red' : factionStance(game, city.owner) === 'alliance' ? 'gold' : undefined}>
+                      {stanceName(factionStance(game, city.owner))}
+                    </Tag>
+                  ) : (
+                    <Tag>无主城池</Tag>
+                  )}
+                </div>
+              </>
+            ) : (
+              <Empty>本宗已无城池可以发兵</Empty>
+            )}
+          </Section>
+
+          {detailed ? (
+            <Section title="可见建筑" note={built.length + ' / ' + level.slots}>
+              <div className="tags" style={{ marginTop: 0 }}>
+                {built.map(([key, value]) => (
+                  <Tag
+                    key={key}
+                    tone={BUILDINGS[key]?.category === 'military' || BUILDINGS[key]?.category === 'mystic' ? 'gold' : undefined}
+                  >
+                    {(BUILDINGS[key]?.name ?? key) + ' Lv' + value}
+                  </Tag>
+                ))}
+                {built.length === 0 ? <Tag tone="dim">未见建筑</Tag> : null}
+              </div>
+            </Section>
+          ) : null}
+
+          <Section title={city.owner ? '内政' : '城池状况'} note={detailed ? (city.owner ? '细作未探明' : '无主') : '旧报'}>
+            <div style={{ fontSize: 11, lineHeight: 1.8, color: 'var(--muted)' }}>
+              {detailed
+                ? city.owner
+                  ? '忠诚、税率、产出与官职需破城后才能查看。攻打前建议先看「出征」面板里的守军战力与胜算。'
+                  : '无主城池由地方势力把守，没有成建制内政；攻下后即可收归本宗。'
+                : '旧报只保留上一轮探明的守军与城防；刷新情报后才能确认建筑与内政。'}
             </div>
-          </>
-        ) : (
-          <Empty>本宗已无城池可以发兵</Empty>
-        )}
-      </Section>
+          </Section>
 
-      <Section title="可见建筑" note={built.length + ' / ' + level.slots}>
-        <div className="tags" style={{ marginTop: 0 }}>
-          {built.map(([key, value]) => (
-            <Tag
-              key={key}
-              tone={BUILDINGS[key]?.category === 'military' || BUILDINGS[key]?.category === 'mystic' ? 'gold' : undefined}
-            >
-              {(BUILDINGS[key]?.name ?? key) + ' Lv' + value}
-            </Tag>
-          ))}
-          {built.length === 0 ? <Tag tone="dim">未见建筑</Tag> : null}
-        </div>
-      </Section>
-
-      <Section title={city.owner ? '内政' : '城池状况'} note={city.owner ? '细作未探明' : '无主'}>
-        <div style={{ fontSize: 11, lineHeight: 1.8, color: 'var(--muted)' }}>
-          {city.owner
-            ? '忠诚、税率、产出与官职需破城后才能查看。攻打前建议先看「出征」面板里的守军战力与胜算。'
-            : '无主城池由地方势力把守，没有成建制内政；攻下后即可收归本宗。'}
-        </div>
-      </Section>
-
-      <div className="btnrow">
-        <Btn
-          tone="gold"
-          disabled={!canMarch}
-          title={marchHint}
-          onClick={() => nearby && openModal({ kind: 'attack', fromCityId: nearby.city.id, toCityId: city.id })}
-        >
-          {stance === 'alliance' ? '盟友' : stance && stance !== 'war' ? '需先宣战' : '出征'}
-        </Btn>
-      </div>
+          <div className="btnrow">
+            <Btn tone="gold" disabled={!canMarch} title={marchHint} onClick={() => nearby && openModal({ kind: 'attack', fromCityId: nearby.city.id, toCityId: city.id })}>
+              {stance === 'alliance' ? '盟友' : stance && stance !== 'war' ? '需先宣战' : '出征'}
+            </Btn>
+            {!detailed ? (
+              <Btn tone="dim" disabled={!nearby} onClick={scout}>
+                刷新情报（{SCOUT_COST} 灵石）
+              </Btn>
+            ) : null}
+            {!detailed && intelKnown && stance === 'war' && nearby ? (
+              <Btn
+                tone="dim"
+                onClick={() => openModal({ kind: 'covert', cityId: nearby.city.id, targetCityId: city.id })}
+              >
+                刺杀 / 单挑
+              </Btn>
+            ) : null}
+            {detailed && stance === 'war' && nearby ? (
+              <Btn
+                tone="dim"
+                onClick={() => openModal({ kind: 'covert', cityId: nearby.city.id, targetCityId: city.id })}
+              >
+                刺杀 / 单挑
+              </Btn>
+            ) : null}
+          </div>
+        </>
+      )}
     </>
   )
 }

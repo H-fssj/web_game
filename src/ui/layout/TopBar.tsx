@@ -91,6 +91,12 @@ export function TopBar() {
       <div className="spacer" />
 
       <div className="victory">
+        <span className="vtag" title="九仙降世：首次通关 9 处不同秘境，集齐九道仙缘">
+          九仙 <b>{victory.ritual.immortalSeals}/{victory.ritual.immortalGoal}</b>
+        </span>
+        <span className="vtag" title="邪祭天开：在城中以人口献祭，累计 9000 血值">
+          邪祭 <b>{fmtCompact(victory.ritual.blood)}/{fmtCompact(victory.ritual.bloodGoal)}</b>
+        </span>
         <span
           className={'vtag' + (victory.hegemony.leader ? '' : ' locked')}
           title="盟主共主：成为盟主，联盟控制全部城池，且你占联盟城池一半以上"
