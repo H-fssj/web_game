@@ -494,9 +494,21 @@ h3.sub small {
   flex-direction: column;
   gap: 1px;
   background: rgba(255, 255, 255, 0.05);
-  max-height: 262px;
+  max-height: 212px;
   overflow-y: auto;
   scrollbar-width: thin;
+  /* 自身已是滚动容器，不能再被同列 flex 压缩：
+     城中修士多时它会被挤成 0 高，整个「选择目标」凭空消失 */
+  flex-shrink: 0;
+}
+/* 编队名单定高滚动：弟子再多也不把面板撑破、不把发兵按钮挤出视野。
+   下限约一行，避免窗口很矮时被 flex 压成 0 高 */
+.sheet.attack .attack-units {
+  max-height: 246px;
+  min-height: 40px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  align-content: start;
 }
 .target-row {
   display: flex;

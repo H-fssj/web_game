@@ -1,5 +1,5 @@
 /** 出征面板：选目标、编队、看胜算 */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useGameStore } from '../../store/gameStore'
 import { charPower, cityDefensePower, factionName } from '../../core/selectors'
 import { areAllied, isAtWar } from '../../core/diplomacy'
@@ -37,6 +37,12 @@ export function AttackScreen({ fromCityId, initialTargetId }: { fromCityId: stri
   const [charIds, setCharIds] = useState<string[]>(() => garrison.slice(1).map((character) => character.id))
   const [militia, setMilitia] = useState<number>(() => Math.floor((from?.garrison.militia ?? 0) * 0.6))
   const [targetId, setTargetId] = useState<string | null>(() => initialTargetId ?? targets[0]?.city.id ?? null)
+  const targetListRef = useRef<HTMLDivElement>(null)
+
+  // 目标列表自身滚动：从敌城点进来时目标可能排在列表下方，滚到可见处
+  useEffect(() => {
+    targetListRef.current?.querySelector<HTMLElement>('.target-row.on')?.scrollIntoView({ block: 'nearest' })
+  }, [targetId])
 
   if (!from) return null
 
@@ -66,9 +72,14 @@ export function AttackScreen({ fromCityId, initialTargetId }: { fromCityId: stri
   return (
     <Sheet title="出征" subtitle={from.name + ' · 可派 ' + garrison.length + ' 名修士'} onClose={closeModal} className="attack">
       <div className="attack-body">
-        <h3 className="sub">选择目标</h3>
+        <h3 className="sub">
+          选择目标
+          {targets.length > 0 ? (
+            <small style={{ marginLeft: 'auto' }}>可出征 {targets.length} 处</small>
+          ) : null}
+        </h3>
         {targets.length === 0 ? <Empty>四邻已尽归本宗</Empty> : null}
-        <div className="target-list">
+        <div className="target-list" ref={targetListRef}>
           {targets.map((target) => {
             const odds = attackPower / Math.max(1, attackPower + target.defense)
             return (
@@ -92,6 +103,9 @@ export function AttackScreen({ fromCityId, initialTargetId }: { fromCityId: stri
         <h3 className="sub" style={{ marginTop: 6 }}>
           编队
           <small>出征修士会卸任原官职</small>
+          <small style={{ marginLeft: 'auto' }}>
+            已选 {charIds.length} / {garrison.length}
+          </small>
         </h3>
         {garrison.length === 0 ? <Empty>城中无修士</Empty> : null}
         <div className="attack-units">
