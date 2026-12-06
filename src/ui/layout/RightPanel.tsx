@@ -11,6 +11,7 @@ import {
   diplomacyRows,
   factionColor,
   factionName,
+  factionOverviewRows,
   factionStance,
   inventoryTotal,
   nearestOwnCity,
@@ -37,6 +38,11 @@ import { cityIntelLevel, hasCityDetailIntel, hasCityGarrisonIntel, hasCityLiveIn
 import { charactersInCity } from '../../core/state'
 import { fmtInt, fmtPct, fmtSigned } from '../../core/format'
 import { Bar, Empty, KV, Section, StatCell, Tag } from '../components/Basics'
+import { OwnCityList } from '../components/CityList'
+import { EventList } from '../components/EventList'
+import { FactionList } from '../components/FactionList'
+import { FilterList } from '../components/FilterList'
+import { compareZh, type ListSort } from '../components/listFilter'
 import { CharacterRoster, rosterRowsOf } from '../components/Roster'
 import { Btn, TabBar } from '../components/Controls'
 
@@ -409,76 +415,84 @@ function CharTab({ game, character }: { game: GameState; character: Character })
 
 function FactionTab({ game }: { game: GameState }) {
   const selectCity = useGameStore((state) => state.selectCity)
-  const factions = Object.values(game.factions)
+  const factionRows = factionOverviewRows(game)
   const owned = Object.values(game.cities).filter((city) => city.owner === game.playerId)
 
   return (
     <>
-      <Section title="天下形势" note={factions.length + ' 家'}>
-        {factions.map((faction) => {
-          const cities = Object.values(game.cities).filter((city) => city.owner === faction.id)
-          const power = Object.values(game.characters)
-            .filter((character) => character.factionId === faction.id)
-            .reduce((sum, character) => sum + charPower(game, character), 0)
-          return (
-            <div className="faction-row" key={faction.id}>
-              <span className="flag" style={{ background: faction.color }} />
-              <b>{faction.name}</b>
-              <span>
-                {cities.length} 城 · {fmtInt(power)}
-              </span>
-            </div>
-          )
-        })}
+      <Section title="天下形势" note={factionRows.length + ' 家'}>
+        <FactionList rows={factionRows} maxHeight={220} />
       </Section>
 
       <Section title="本宗城池" note={owned.length + ' 座'}>
-        {owned.map((city) => (
-          <ListRowCell key={city.id} city={city} game={game} onSelect={() => selectCity(city.id)} />
-        ))}
+        <OwnCityList game={game} cities={owned} onSelect={selectCity} maxHeight={160} />
       </Section>
 
       <Section title="仓库">
-        <KV k="灵石" v={fmtInt(game.factions[game.playerId].resources.stone)} />
-        <KV k="粮食" v={fmtInt(game.factions[game.playerId].resources.food)} />
-        <KV k="成品" v={inventoryTotal(game, game.playerId) + ' 件'} />
-        <KV k="声望" v={fmtInt(game.factions[game.playerId].resources.reputation)} />
-        <KV k="战报" v={game.stats.battles + ' 战 · 取城 ' + game.stats.citiesTaken} />
-        <KV k="破境" v={game.stats.breakthroughs + ' 次 · 失败 ' + game.stats.breakthroughsFailed} />
+        <div className="kv-grid">
+          <KV k="灵石" v={fmtInt(game.factions[game.playerId].resources.stone)} />
+          <KV k="粮食" v={fmtInt(game.factions[game.playerId].resources.food)} />
+          <KV k="成品" v={inventoryTotal(game, game.playerId) + ' 件'} />
+          <KV k="声望" v={fmtInt(game.factions[game.playerId].resources.reputation)} />
+          <KV k="战报" v={game.stats.battles + ' 战 · 取城 ' + game.stats.citiesTaken} />
+          <KV k="破境" v={game.stats.breakthroughs + ' 次 · 失败 ' + game.stats.breakthroughsFailed} />
+        </div>
       </Section>
     </>
   )
 }
 
-function ListRowCell({ city, game, onSelect }: { city: City; game: GameState; onSelect: () => void }) {
-  const economy = cityEconomy(game, city)
+function EventTab({ game }: { game: GameState }) {
   return (
-    <button type="button" className="unitline clickable" onClick={onSelect}>
-      <span className="ava">{city.name.slice(0, 1)}</span>
-      <span className="nm">{city.name}</span>
-      <span className="rg">{city.level} 级 · {fmtSigned(economy.netStone)}/年</span>
-      <span className="pw">{fmtPct(city.population / economy.popCap)}</span>
-    </button>
+    <Section title="纪事" note={'共 ' + game.log.length + ' 条'}>
+      <EventList game={game} />
+    </Section>
   )
 }
 
-function EventTab({ game }: { game: GameState }) {
-  const logs = [...game.log].slice(-24).reverse()
-  return (
-    <Section title="纪事" note={'共 ' + game.log.length + ' 条'}>
-      {logs.map((entry) => (
-        <div className="listitem" key={entry.id}>
-          <span className={'dot ' + (entry.kind === 'bad' ? 'r' : entry.kind === 'good' ? 'g' : '')} />
-          <span className="txt">
-            {entry.text}
-            <span className="sub">
-              天元{entry.year}年 · 第 {entry.turn} 回合
-            </span>
-          </span>
-        </div>
-      ))}
-    </Section>
-  )
+type DiplomacyRow = ReturnType<typeof diplomacyRows>[number]
+
+const STANCE_ORDER: Record<DiplomacyRow['stance'], number> = {
+  alliance: 0,
+  war: 1,
+  friendly: 2,
+  neutral: 3,
+  hostile: 4,
+}
+
+const DIPLOMACY_SORTS: readonly ListSort<DiplomacyRow>[] = [
+  {
+    key: 'stance',
+    label: '态度',
+    compare: (a, b) =>
+      STANCE_ORDER[a.stance] - STANCE_ORDER[b.stance] ||
+      b.relation - a.relation ||
+      compareZh(a.name, b.name),
+  },
+  {
+    key: 'relation',
+    label: '关系',
+    compare: (a, b) =>
+      b.relation - a.relation || b.power - a.power || compareZh(a.name, b.name),
+  },
+  {
+    key: 'power',
+    label: '战力',
+    compare: (a, b) =>
+      b.power - a.power || b.cities - a.cities || compareZh(a.name, b.name),
+  },
+  { key: 'name', label: '名称', compare: (a, b) => compareZh(a.name, b.name) },
+]
+
+function diplomacyText(row: DiplomacyRow): string {
+  return [
+    row.name,
+    stanceName(row.stance),
+    relationLabel(row.relation),
+    row.cities + ' 城',
+    fmtInt(row.power),
+    row.alive ? '存续' : '已亡',
+  ].join(' ')
 }
 
 function DiplomacyTab({ game }: { game: GameState }) {
@@ -584,64 +598,76 @@ function DiplomacyTab({ game }: { game: GameState }) {
       </Section>
 
       <Section title="天下势力" note={rows.length + ' 家'}>
-        {rows.map((row) => {
-          const reason = canProposeAlliance(game, game.playerId, row.factionId)
-          const atWar = row.stance === 'war'
-          const ally = row.stance === 'alliance'
-          return (
-            <div className="diplo-row" key={row.factionId}>
-              <div className="diplo-row-head">
-                <span className="flag" style={{ background: row.color }} />
-                <b>{row.name}</b>
-                <Tag tone={ally ? 'gold' : atWar ? 'red' : undefined}>{stanceName(row.stance)}</Tag>
-                <span className="diplo-rel">
-                  {row.relation > 0 ? '+' : ''}
-                  {Math.round(row.relation)} · {relationLabel(row.relation)}
-                </span>
-              </div>
-              <div className="diplo-row-meta">
-                {row.cities} 城 · 战力 {fmtInt(row.power)} · {row.alive ? '存续' : '已亡'}
-              </div>
-              <Bar value={(row.relation + 100) / 200} tone={row.relation < -30 ? 'red' : row.relation > 30 ? 'gold' : ''} />
-              {!ally && row.alive ? (
-                <div className="btnrow">
-                  <Btn
-                    size="sm"
-                    tone="gold"
-                    disabled={!!reason}
-                    title={reason ?? '结盟（需关系 ≥30，联盟未满）'}
-                    onClick={() => dispatch({ kind: 'proposeAlliance', factionId: row.factionId })}
-                  >
-                    结盟
-                  </Btn>
-                  {atWar ? (
+        <FilterList
+          rows={rows}
+          rowId={(row) => row.factionId}
+          rowText={diplomacyText}
+          sorts={DIPLOMACY_SORTS}
+          defaultSort="stance"
+          unit="家"
+          searchPlaceholder="搜索势力 / 态度"
+          empty="暂无其他势力"
+          noMatch="没有匹配的势力"
+          maxHeight={340}
+          renderRow={(row) => {
+            const reason = canProposeAlliance(game, game.playerId, row.factionId)
+            const atWar = row.stance === 'war'
+            const ally = row.stance === 'alliance'
+            return (
+              <div className="diplo-row">
+                <div className="diplo-row-head">
+                  <span className="flag" style={{ background: row.color }} />
+                  <b>{row.name}</b>
+                  <Tag tone={ally ? 'gold' : atWar ? 'red' : undefined}>{stanceName(row.stance)}</Tag>
+                  <span className="diplo-rel">
+                    {row.relation > 0 ? '+' : ''}
+                    {Math.round(row.relation)} · {relationLabel(row.relation)}
+                  </span>
+                </div>
+                <div className="diplo-row-meta">
+                  {row.cities} 城 · 战力 {fmtInt(row.power)} · {row.alive ? '存续' : '已亡'}
+                </div>
+                <Bar value={(row.relation + 100) / 200} tone={row.relation < -30 ? 'red' : row.relation > 30 ? 'gold' : ''} />
+                {!ally && row.alive ? (
+                  <div className="btnrow">
                     <Btn
                       size="sm"
-                      tone="dim"
-                      disabled={player.resources.stone < 600 || player.resources.reputation < 5}
-                      onClick={() => dispatch({ kind: 'proposePeace', factionId: row.factionId })}
+                      tone="gold"
+                      disabled={!!reason}
+                      title={reason ?? '结盟（需关系 ≥30，联盟未满）'}
+                      onClick={() => dispatch({ kind: 'proposeAlliance', factionId: row.factionId })}
                     >
-                      停战
+                      结盟
                     </Btn>
-                  ) : (
-                    <>
-                      <Btn size="sm" tone="dim" onClick={() => dispatch({ kind: 'gift', factionId: row.factionId })}>
-                        赠礼
-                      </Btn>
+                    {atWar ? (
                       <Btn
                         size="sm"
                         tone="dim"
-                        onClick={() => dispatch({ kind: 'declareWar', factionId: row.factionId })}
+                        disabled={player.resources.stone < 600 || player.resources.reputation < 5}
+                        onClick={() => dispatch({ kind: 'proposePeace', factionId: row.factionId })}
                       >
-                        宣战
+                        停战
                       </Btn>
-                    </>
-                  )}
-                </div>
-              ) : null}
-            </div>
-          )
-        })}
+                    ) : (
+                      <>
+                        <Btn size="sm" tone="dim" onClick={() => dispatch({ kind: 'gift', factionId: row.factionId })}>
+                          赠礼
+                        </Btn>
+                        <Btn
+                          size="sm"
+                          tone="dim"
+                          onClick={() => dispatch({ kind: 'declareWar', factionId: row.factionId })}
+                        >
+                          宣战
+                        </Btn>
+                      </>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            )
+          }}
+        />
       </Section>
     </>
   )

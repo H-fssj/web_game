@@ -368,13 +368,13 @@
   text-align: right;
 }
 
-/* ---------- 弟子名册（驻军） ---------- */
-.roster-tools {
+/* ---------- 通用定高列表：驻军 / 势力 / 城池 / 纪事 / 胜利进度 ---------- */
+.filterlist-tools {
   display: flex;
   gap: 6px;
   margin-bottom: 6px;
 }
-.roster-search {
+.filterlist-search {
   flex: 1 1 auto;
   min-width: 0;
   height: 26px;
@@ -385,19 +385,20 @@
   border: 1px solid rgba(255, 255, 255, 0.08);
   outline: none;
 }
-.roster-search::placeholder {
+.filterlist-search::placeholder {
   color: rgba(139, 148, 140, 0.7);
 }
-.roster-search::-webkit-search-cancel-button {
+.filterlist-search::-webkit-search-cancel-button {
   filter: invert(0.65);
   cursor: pointer;
 }
-.roster-search:focus {
+.filterlist-search:focus {
   border-color: rgba(201, 169, 97, 0.45);
   background: rgba(201, 169, 97, 0.04);
 }
-.roster-sort {
+.filterlist-sort {
   flex: 0 0 auto;
+  max-width: 96px;
   height: 26px;
   padding: 0 4px;
   font-size: 11px;
@@ -405,21 +406,134 @@
   background: rgba(255, 255, 255, 0.03);
   border-color: rgba(255, 255, 255, 0.08);
 }
-.roster-list {
+.filterlist-body {
   padding-right: 2px;
 }
-.roster-list.more {
+.filterlist-body.more {
   -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 16px), transparent 100%);
   mask-image: linear-gradient(180deg, #000 calc(100% - 16px), transparent 100%);
 }
-.roster-list .unitline {
+.filterlist-body .unitline {
   padding: 6px 0;
 }
-.roster-count {
+.filterlist-body .faction-row {
+  padding: 5px 0;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.05);
+}
+.filterlist-body .faction-row:last-child {
+  border-bottom: none;
+}
+.filterlist-count {
   padding-top: 4px;
   font-family: var(--font-num);
   font-size: 10px;
   color: var(--muted);
+}
+
+/* 势力列表里标记玩家本宗 */
+.faction-row .faction-you {
+  margin-left: 5px;
+  padding: 0 4px;
+  font-size: 9px;
+  font-style: normal;
+  color: var(--jade);
+  border: 1px solid rgba(111, 211, 168, 0.32);
+  vertical-align: 1px;
+}
+
+/* ---------- 胜利进度：紧凑行 + 展开说明 ---------- */
+.victory-row {
+  display: block;
+  width: 100%;
+  padding: 6px 0;
+  text-align: left;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.05);
+}
+.victory-row:last-child {
+  border-bottom: none;
+}
+.victory-row:hover {
+  background: rgba(201, 169, 97, 0.04);
+}
+.victory-row .head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.victory-row .name {
+  color: #cfc9ba;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.victory-row .value {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  font-family: var(--font-num);
+  font-size: 11px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.victory-row .value.gold {
+  color: var(--gold);
+}
+.victory-row .value.red {
+  color: #d98a74;
+}
+.victory-row .vstate {
+  flex: 0 0 auto;
+  font-size: 9px;
+  color: var(--muted);
+  letter-spacing: 1px;
+}
+.victory-row .vstate.gold {
+  color: var(--gold);
+}
+.victory-row .vstate.red {
+  color: #d98a74;
+}
+.victory-bar {
+  display: block;
+  height: 3px;
+  margin-top: 5px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+.victory-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--jade-dim), var(--jade));
+  box-shadow: 0 0 8px rgba(111, 211, 168, 0.35);
+}
+.victory-row.gold .victory-bar i {
+  background: linear-gradient(90deg, #8a6f36, var(--gold));
+  box-shadow: 0 0 8px rgba(201, 169, 97, 0.35);
+}
+.victory-row.red .victory-bar i {
+  background: linear-gradient(90deg, #6d2a1e, #c4553a);
+  box-shadow: 0 0 8px rgba(181, 68, 46, 0.3);
+}
+.victory-row.done .name {
+  color: var(--gold);
+}
+.victory-note {
+  display: block;
+  margin-top: 6px;
+  font-size: 10px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+/* 两列键值：仓库等短标签区，减少纵向占用 */
+.kv-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 14px;
+}
+.kv-grid .kv {
+  min-width: 0;
 }
 
 .official {

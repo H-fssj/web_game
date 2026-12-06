@@ -326,11 +326,11 @@ await evaluate('location.reload()')
 await waitReady()
 await openOwnCitySheet()
 const roster = await evaluate(`(() => {
-  const list = document.querySelector('.sheet.city .roster-list')
-  const rows = [...document.querySelectorAll('.sheet.city .roster-list .unitline')]
+  const list = document.querySelector('.sheet.city .filterlist-body')
+  const rows = [...document.querySelectorAll('.sheet.city .filterlist-body .unitline')]
   const powerOf = (row) => Number((row.querySelector('.pw')?.textContent ?? '0').replace(/,/g, ''))
   return {
-    tools: !!document.querySelector('.sheet.city .roster-tools'),
+    tools: !!document.querySelector('.sheet.city .filterlist-tools'),
     rows: rows.length,
     bounded: list ? list.clientHeight <= 200 && list.scrollHeight > list.clientHeight : false,
     sorted: rows.length > 1 ? powerOf(rows[0]) >= powerOf(rows[rows.length - 1]) : false,
@@ -342,7 +342,7 @@ check(
   JSON.stringify(roster),
 )
 const searchTyped = await evaluate(`(() => {
-  const input = document.querySelector('.sheet.city .roster-search')
+  const input = document.querySelector('.sheet.city .filterlist-search')
   if (!input) return false
   const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
   setter.call(input, '云舟')
@@ -351,7 +351,7 @@ const searchTyped = await evaluate(`(() => {
 })()`)
 await wait(300)
 const hits = await evaluate(`(() => {
-  const rows = [...document.querySelectorAll('.sheet.city .roster-list .unitline')]
+  const rows = [...document.querySelectorAll('.sheet.city .filterlist-body .unitline')]
   return { count: rows.length, name: rows[0]?.querySelector('.nm')?.textContent ?? '' }
 })()`)
 check('驻军名册可按姓名搜索', searchTyped && hits.count === 1 && hits.name === '云舟', JSON.stringify(hits))

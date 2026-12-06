@@ -1,4 +1,5 @@
-/** 驻军名册的过滤与排序：纯函数，单独放一处便于单测与复用 */
+/** 驻军名册的过滤与排序：具体规则在此声明，通用逻辑复用 listFilter */
+import { compareZh, filterAndSortList, type ListSort } from './listFilter'
 
 export interface RosterRow {
   id: string
@@ -12,15 +13,30 @@ export interface RosterRow {
 
 export type RosterSort = 'power' | 'realm' | 'name'
 
-export const ROSTER_SORT_LABEL: Record<RosterSort, string> = { power: '战力', realm: '境界', name: '姓名' }
+export const ROSTER_SORTS: readonly ListSort<RosterRow>[] = [
+  {
+    key: 'power',
+    label: '战力',
+    compare: (a, b) => b.power - a.power || b.rank - a.rank,
+  },
+  {
+    key: 'realm',
+    label: '境界',
+    compare: (a, b) => b.rank - a.rank || b.power - a.power,
+  },
+  {
+    key: 'name',
+    label: '姓名',
+    compare: (a, b) => compareZh(a.name, b.name),
+  },
+]
 
 /** 关键词同时匹配姓名与境界；空关键词返回全部。结果不修改入参。 */
-export function filterAndSortRoster(rows: RosterRow[], keyword: string, sort: RosterSort): RosterRow[] {
-  const text = keyword.trim()
-  const filtered = text ? rows.filter((row) => row.name.includes(text) || row.realm.includes(text)) : rows
-  const list = [...filtered]
-  if (sort === 'power') list.sort((a, b) => b.power - a.power || b.rank - a.rank)
-  else if (sort === 'realm') list.sort((a, b) => b.rank - a.rank || b.power - a.power)
-  else list.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'))
-  return list
+export function filterAndSortRoster(rows: readonly RosterRow[], keyword: string, sort: RosterSort): RosterRow[] {
+  return filterAndSortList(rows, {
+    keyword,
+    sort,
+    textOf: (row) => row.name + ' ' + row.realm,
+    sorts: ROSTER_SORTS,
+  })
 }

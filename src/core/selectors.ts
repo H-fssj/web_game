@@ -1374,8 +1374,7 @@ export function relationLabel(relation: number): string {
   return '敌对'
 }
 
-/** 玩家所有势力的外交概览，按「盟友 → 交战 → 关系」排序 */
-export function diplomacyRows(state: GameState): Array<{
+export interface FactionOverviewRow {
   factionId: FactionId
   name: string
   color: string
@@ -1384,25 +1383,33 @@ export function diplomacyRows(state: GameState): Array<{
   cities: number
   power: number
   alive: boolean
-}> {
-  const rows = Object.values(state.factions)
-    .filter((faction) => faction.id !== state.playerId)
-    .map((faction) => {
-      const cities = Object.values(state.cities).filter((city) => city.owner === faction.id).length
-      const power = Object.values(state.characters)
+  isPlayer: boolean
+}
+
+/** 十二家势力的一览（含玩家），右栏「天下形势」与左栏「诸方势力」共用 */
+export function factionOverviewRows(state: GameState): FactionOverviewRow[] {
+  return Object.values(state.factions).map((faction) => {
+    const isPlayer = faction.id === state.playerId
+    return {
+      factionId: faction.id,
+      name: faction.name,
+      color: faction.color,
+      stance: isPlayer ? 'neutral' : factionStance(state, faction.id),
+      relation: isPlayer ? 100 : relationOf(state, state.playerId, faction.id),
+      cities: Object.values(state.cities).filter((city) => city.owner === faction.id).length,
+      power: Object.values(state.characters)
         .filter((character) => character.factionId === faction.id)
-        .reduce((sum, character) => sum + charPower(state, character), 0)
-      return {
-        factionId: faction.id,
-        name: faction.name,
-        color: faction.color,
-        stance: factionStance(state, faction.id),
-        relation: relationOf(state, state.playerId, faction.id),
-        cities,
-        power,
-        alive: faction.alive,
-      }
-    })
+        .reduce((sum, character) => sum + charPower(state, character), 0),
+      alive: faction.alive,
+      isPlayer,
+    }
+  })
+}
+
+/** 玩家以外的势力，按「盟友 → 交战 → 关系」排序 */
+export function diplomacyRows(state: GameState): FactionOverviewRow[] {
   const order: Record<FactionStance, number> = { alliance: 0, war: 1, friendly: 2, neutral: 3, hostile: 4 }
-  return rows.sort((a, b) => order[a.stance] - order[b.stance] || b.relation - a.relation)
+  return factionOverviewRows(state)
+    .filter((row) => !row.isPlayer)
+    .sort((a, b) => order[a.stance] - order[b.stance] || b.relation - a.relation)
 }

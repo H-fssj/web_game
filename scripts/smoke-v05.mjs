@@ -184,6 +184,240 @@ await shot('v05-legion.png')
 await evaluate("document.querySelector('.sheet.legion .sheet-head .close')?.click()")
 await wait(300)
 
+// ---- v0.5.1 列表布局：搜索 / 排序 / 定高滚动 ----
+await clickText('.right .tab', '势力')
+await wait(400)
+const factionList = await evaluate(`(() => {
+  const sec = [...document.querySelectorAll('.right .sec')].find((s) => s.querySelector('.sec-title')?.textContent?.includes('天下形势'))
+  const list = sec?.querySelector('.filterlist')
+  const body = list?.querySelector('.filterlist-body')
+  const rows = [...(list?.querySelectorAll('.faction-row') ?? [])]
+  return {
+    exists: !!list,
+    tools: !!list?.querySelector('.filterlist-tools'),
+    rows: rows.length,
+    bodyH: body?.clientHeight ?? 0,
+    scrollH: body?.scrollHeight ?? 0,
+  }
+})()`)
+check(
+  '天下形势列表定高并带搜索/排序',
+  factionList.exists && factionList.tools && factionList.rows === 12 && factionList.bodyH <= 230 && factionList.scrollH > factionList.bodyH,
+  JSON.stringify(factionList),
+)
+const factionTyped = await evaluate(`(() => {
+  const sec = [...document.querySelectorAll('.right .sec')].find((s) => s.querySelector('.sec-title')?.textContent?.includes('天下形势'))
+  const input = sec?.querySelector('.filterlist-search')
+  if (!input) return false
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+  setter.call(input, '青玄')
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  return true
+})()`)
+await wait(300)
+const factionHits = await evaluate(`(() => {
+  const sec = [...document.querySelectorAll('.right .sec')].find((s) => s.querySelector('.sec-title')?.textContent?.includes('天下形势'))
+  const rows = [...(sec?.querySelectorAll('.faction-row') ?? [])]
+  return {
+    count: rows.length,
+    name: rows[0]?.querySelector('b')?.textContent ?? '',
+    countText: sec?.querySelector('.filterlist-count')?.textContent ?? '',
+  }
+})()`)
+check(
+  '天下形势可按名称搜索',
+  factionTyped && factionHits.count === 1 && factionHits.name.includes('青玄宗') && factionHits.countText.includes('命中 1 / 12'),
+  JSON.stringify(factionHits),
+)
+const factionSortSet = await evaluate(`(() => {
+  const sec = [...document.querySelectorAll('.right .sec')].find((s) => s.querySelector('.sec-title')?.textContent?.includes('天下形势'))
+  const input = sec?.querySelector('.filterlist-search')
+  const select = sec?.querySelector('.filterlist-sort')
+  if (!input || !select) return false
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+  setter.call(input, '')
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  select.value = 'name'
+  select.dispatchEvent(new Event('change', { bubbles: true }))
+  return true
+})()`)
+await wait(300)
+const factionNames = await evaluate(`(() => {
+  const sec = [...document.querySelectorAll('.right .sec')].find((s) => s.querySelector('.sec-title')?.textContent?.includes('天下形势'))
+  return [...(sec?.querySelectorAll('.faction-row b') ?? [])].map((node) => (node.textContent ?? '').replace('你', '').trim())
+})()`)
+const sortedNames = [...factionNames].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
+check(
+  '天下形势可按名称排序',
+  factionSortSet && factionNames.length === 12 && factionNames.join('|') === sortedNames.join('|'),
+  factionNames.join('、'),
+)
+const cityList = await evaluate(`(() => {
+  const sec = [...document.querySelectorAll('.right .sec')].find((s) => s.querySelector('.sec-title')?.textContent?.includes('本宗城池'))
+  const list = sec?.querySelector('.filterlist')
+  const body = list?.querySelector('.filterlist-body')
+  const rows = [...(list?.querySelectorAll('.unitline') ?? [])]
+  return {
+    tools: !!list?.querySelector('.filterlist-tools'),
+    rows: rows.length,
+    bodyH: body?.clientHeight ?? 0,
+    scrollH: body?.scrollHeight ?? 0,
+  }
+})()`)
+check(
+  '本宗城池列表定高并带搜索/排序',
+  cityList.tools && cityList.rows === 4 && cityList.bodyH <= 175 && cityList.scrollH <= cityList.bodyH,
+  JSON.stringify(cityList),
+)
+const warehouseGrid = await evaluate(`(() => {
+  const sec = [...document.querySelectorAll('.right .sec')].find((s) => s.querySelector('.sec-title')?.textContent?.includes('仓库'))
+  return { cells: sec?.querySelectorAll('.kv-grid .kv').length ?? 0 }
+})()`)
+check('仓库改为两列紧凑布局', warehouseGrid.cells === 6, JSON.stringify(warehouseGrid))
+
+await clickText('.right .tab', '外交')
+await wait(400)
+const diploList = await evaluate(`(() => {
+  const sec = [...document.querySelectorAll('.right .sec')].find((s) => s.querySelector('.sec-title')?.textContent?.includes('天下势力'))
+  const list = sec?.querySelector('.filterlist')
+  const body = list?.querySelector('.filterlist-body')
+  return {
+    tools: !!list?.querySelector('.filterlist-tools'),
+    rows: list?.querySelectorAll('.diplo-row').length ?? 0,
+    bodyH: body?.clientHeight ?? 0,
+    scrollH: body?.scrollHeight ?? 0,
+  }
+})()`)
+check(
+  '外交势力列表定高并带搜索/排序',
+  diploList.tools && diploList.rows === 11 && diploList.bodyH <= 345 && diploList.scrollH > diploList.bodyH,
+  JSON.stringify(diploList),
+)
+const diploTyped = await evaluate(`(() => {
+  const sec = [...document.querySelectorAll('.right .sec')].find((s) => s.querySelector('.sec-title')?.textContent?.includes('天下势力'))
+  const input = sec?.querySelector('.filterlist-search')
+  if (!input) return false
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+  setter.call(input, '赤霄')
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  return true
+})()`)
+await wait(300)
+const diploHits = await evaluate(`(() => {
+  const sec = [...document.querySelectorAll('.right .sec')].find((s) => s.querySelector('.sec-title')?.textContent?.includes('天下势力'))
+  const rows = [...(sec?.querySelectorAll('.diplo-row') ?? [])]
+  return { count: rows.length, name: rows[0]?.querySelector('b')?.textContent ?? '' }
+})()`)
+check('外交势力可按名称搜索', diploTyped && diploHits.count === 1 && diploHits.name.includes('赤霄阁'), JSON.stringify(diploHits))
+
+await clickText('.right .tab', '事件')
+await wait(400)
+const eventList = await evaluate(`(() => {
+  const sec = [...document.querySelectorAll('.right .sec')].find((s) => s.querySelector('.sec-title')?.textContent?.includes('纪事'))
+  const list = sec?.querySelector('.filterlist')
+  const body = list?.querySelector('.filterlist-body')
+  return {
+    tools: !!list?.querySelector('.filterlist-tools'),
+    rows: list?.querySelectorAll('.listitem').length ?? 0,
+    bodyH: body?.clientHeight ?? 0,
+    scrollH: body?.scrollHeight ?? 0,
+    sortOptions: [...(list?.querySelectorAll('.filterlist-sort option') ?? [])].map((node) => node.textContent),
+  }
+})()`)
+check(
+  '纪事列表定高并带搜索/排序',
+  eventList.tools && eventList.rows >= 7 && eventList.bodyH <= 365 && eventList.sortOptions.join('|') === '按最新|按最早',
+  JSON.stringify(eventList),
+)
+const eventTyped = await evaluate(`(() => {
+  const sec = [...document.querySelectorAll('.right .sec')].find((s) => s.querySelector('.sec-title')?.textContent?.includes('纪事'))
+  const input = sec?.querySelector('.filterlist-search')
+  if (!input) return false
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+  setter.call(input, '本局模式')
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  return true
+})()`)
+await wait(300)
+const eventHits = await evaluate(`(() => {
+  const sec = [...document.querySelectorAll('.right .sec')].find((s) => s.querySelector('.sec-title')?.textContent?.includes('纪事'))
+  const rows = [...(sec?.querySelectorAll('.listitem') ?? [])]
+  return { count: rows.length, text: rows[0]?.querySelector('.txt')?.textContent ?? '' }
+})()`)
+check('纪事可按关键词搜索', eventTyped && eventHits.count === 1 && eventHits.text.includes('本局模式'), JSON.stringify(eventHits))
+
+const victoryList = await evaluate(`(() => {
+  const sec = [...document.querySelectorAll('.left .sec')].find((s) => s.querySelector('.sec-title')?.textContent?.includes('胜利进度'))
+  const list = sec?.querySelector('.filterlist')
+  const body = list?.querySelector('.filterlist-body')
+  return {
+    tools: !!list?.querySelector('.filterlist-tools'),
+    rows: sec?.querySelectorAll('.victory-row').length ?? 0,
+    h: Math.round(sec?.getBoundingClientRect().height ?? 0),
+    bodyH: body?.clientHeight ?? 0,
+  }
+})()`)
+check(
+  '胜利进度压成六行紧凑列表',
+  victoryList.tools && victoryList.rows === 6 && victoryList.h <= 380 && victoryList.bodyH <= 260,
+  JSON.stringify(victoryList),
+)
+const victoryExpanded = await evaluate(`(() => {
+  const sec = [...document.querySelectorAll('.left .sec')].find((s) => s.querySelector('.sec-title')?.textContent?.includes('胜利进度'))
+  const row = sec?.querySelector('.victory-row')
+  if (!row) return false
+  row.click()
+  return true
+})()`)
+await wait(250)
+const victoryNote = await evaluate(`(() => {
+  const sec = [...document.querySelectorAll('.left .sec')].find((s) => s.querySelector('.sec-title')?.textContent?.includes('胜利进度'))
+  return sec?.querySelector('.victory-note')?.textContent ?? ''
+})()`)
+check('胜利条件可展开说明', victoryExpanded && victoryNote.length > 0, victoryNote)
+await evaluate(`(() => {
+  const sec = [...document.querySelectorAll('.left .sec')].find((s) => s.querySelector('.sec-title')?.textContent?.includes('胜利进度'))
+  sec?.querySelector('.victory-row')?.click()
+  return true
+})()`)
+
+const leftFactionList = await evaluate(`(() => {
+  const sec = [...document.querySelectorAll('.left .sec')].find((s) => s.querySelector('.sec-title')?.textContent?.includes('诸方势力'))
+  const list = sec?.querySelector('.filterlist')
+  const body = list?.querySelector('.filterlist-body')
+  return {
+    tools: !!list?.querySelector('.filterlist-tools'),
+    rows: list?.querySelectorAll('.faction-row').length ?? 0,
+    bodyH: body?.clientHeight ?? 0,
+    scrollH: body?.scrollHeight ?? 0,
+  }
+})()`)
+check(
+  '左栏诸方势力复用定高列表',
+  leftFactionList.tools && leftFactionList.rows === 12 && leftFactionList.bodyH <= 180 && leftFactionList.scrollH > leftFactionList.bodyH,
+  JSON.stringify(leftFactionList),
+)
+const leftTodoList = await evaluate(`(() => {
+  const sec = [...document.querySelectorAll('.left .sec')].find((s) => s.querySelector('.sec-title')?.textContent?.includes('待决事务'))
+  const list = sec?.querySelector('.filterlist')
+  const body = list?.querySelector('.filterlist-body')
+  return { exists: !!list, rows: list?.querySelectorAll('.listitem').length ?? 0, bodyH: body?.clientHeight ?? 0 }
+})()`)
+check('左栏待决事务复用定高列表', leftTodoList.exists && leftTodoList.rows >= 1 && leftTodoList.bodyH <= 200, JSON.stringify(leftTodoList))
+
+const overflow = await evaluate(`(() => {
+  const left = document.querySelector('.left')
+  const right = document.querySelector('.right')
+  return {
+    left: left ? left.scrollWidth - left.clientWidth : 0,
+    right: right ? right.scrollWidth - right.clientWidth : 0,
+  }
+})()`)
+check('左右栏无横向溢出', overflow.left <= 1 && overflow.right <= 1, JSON.stringify(overflow))
+
+await clickText('.right .tab', '势力')
+await wait(400)
+await shot('v05-lists.png')
 await evaluate("document.querySelector('.btn-turn')?.click()")
 await wait(1000)
 check('结束回合后仍可交互', await evaluate("!!document.querySelector('.topbar')"))
