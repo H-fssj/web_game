@@ -1,4 +1,4 @@
-/** 丹房 / 器坊：选配方炼制、查看府库、坊市补材料 */
+/** 丹房 / 器坊：选配方炼制、查看仓库、坊市补材料 */
 import { useState } from 'react'
 import { useGameStore } from '../../store/gameStore'
 import type { ItemKind } from '../../core/types'
@@ -95,8 +95,8 @@ export function CraftScreen({ cityId }: { cityId: string }) {
         </div>
 
         <div className="craft-side">
-          <Section title="府库" note={inventory.length + ' 件'}>
-            {inventory.length === 0 ? <Empty>府库空置</Empty> : null}
+          <Section title="仓库成品" note={inventory.length + ' 件'}>
+            {inventory.length === 0 ? <Empty>仓库空置</Empty> : null}
             {inventory.map((item) => {
               const recipe = recipeOf(item.recipeKey)
               return (
@@ -134,7 +134,7 @@ export function CraftScreen({ cityId }: { cityId: string }) {
             })}
             <div className="btnrow" style={{ padding: '8px 0 0' }}>
               <Btn size="sm" tone="dim" onClick={() => openModal({ kind: 'warehouse' })}>
-                打开材料仓库（买卖 / 来源）
+                打开仓库（材料 / 成品 / 买卖）
               </Btn>
             </div>
             <div style={{ marginTop: 8, fontSize: 10, color: 'var(--muted)', lineHeight: 1.8 }}>

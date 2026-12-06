@@ -24,6 +24,9 @@ export type ModalState =
   | { kind: 'craft'; cityId: CityId }
   | { kind: 'dungeon'; cityId?: CityId; dungeonId?: string }
   | { kind: 'warehouse' }
+  | { kind: 'sect' }
+  | { kind: 'legion'; legionId?: string }
+  | { kind: 'ascension'; charId: string }
   | { kind: 'menu' }
   | { kind: 'help' }
   | null

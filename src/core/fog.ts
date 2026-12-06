@@ -87,11 +87,15 @@ export function exploredCount(state: GameState): number {
   return Object.keys(state.fog).length
 }
 
-/** 军团当前所在格（按行军进度插值取路径节点） */
+/** 军团当前所在格：v0.5 优先使用逐格行军的 pathIndex；旧档才按回合插值 */
 export function legionCurrentHex(legion: Legion, turn: number): HexCoord {
   const path = legion.path
   if (!path || path.length === 0) {
     return { c: 0, r: 0 }
+  }
+  if (typeof legion.pathIndex === 'number') {
+    const index = Math.max(0, Math.min(path.length - 1, Math.floor(legion.pathIndex)))
+    return path[index]
   }
   const span = Math.max(1, legion.arriveTurn - legion.departTurn)
   const progress = Math.max(0, Math.min(1, (turn - legion.departTurn) / span))

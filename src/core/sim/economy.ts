@@ -3,14 +3,16 @@
  * 产出公式全部来自 selectors.cityEconomy，这里只做「应用」与「封顶」。
  */
 import type { City, Faction, GameState, MaterialStock } from '../types'
-import { cityBuildingTotals, cityEconomy, siteOwner, siteYield } from '../selectors'
-import { charactersInCity, createCharacter, makeId } from '../state'
+import { cityBuildingTotals, cityEconomy, sectBonuses, siteOwner, siteYield } from '../selectors'
+import { charactersInCity, createRecruitCharacter, makeId, recruitCost } from '../state'
+import { REALMS, STAGE_NAMES } from '../data/realms'
 import { chance } from '../rng'
 import { addLog } from './log'
 import { evacuateCity, roleCharacter } from './characters'
 import { tributeToLeader } from './diplomacy'
 
-export const OFFER_COST = 200
+/** 兼容旧事件与新弟子的最低招揽价；实际价格由 recruitCost(境界, 小阶) 决定 */
+export const OFFER_COST = recruitCost(1, 0)
 export const MAX_OFFERS = 6
 /** AI 势力修士上限，防止长局中 AI 无限招人拖慢结算 */
 const MAX_AI_CHARS = 16
@@ -37,6 +39,7 @@ function loyaltyDelta(state: GameState, city: City): number {
   const garrisonCount = charactersInCity(state, city.id).length + city.garrison.militia / 500
   if (garrisonCount >= city.level * 2) delta += 2
   delta += cityBuildingTotals(city).loyaltyPerYear
+  delta += sectBonuses(state, city.owner).loyaltyPerYear
   return delta
 }
 
@@ -48,21 +51,31 @@ function settleTalent(state: GameState, faction: Faction, city: City): void {
     guard += 1
     if (faction.isPlayer) {
       if (state.offers.length >= MAX_OFFERS) break
-      const character = createCharacter(state, { cityId: city.id, factionId: null })
+      const character = createRecruitCharacter(state, city.id, null)
       state.offers.push({
         id: makeId(state, 'offer'),
         cityId: city.id,
         characterId: character.id,
-        cost: OFFER_COST,
+        cost: recruitCost(character.realm, character.stage),
       })
-      addLog(state, city.name + ' 测出一名灵根弟子「' + character.name + '」，可收入门下。', 'good')
+      addLog(
+        state,
+        city.name + ' 测出一名灵根弟子「' + character.name + '」（' + REALMS[character.realm].name +
+          STAGE_NAMES[character.stage] + '），可收入门下。',
+        'good',
+      )
     } else {
       const factionChars = Object.values(state.characters).filter((char) => char.factionId === faction.id).length
       if (factionChars >= MAX_AI_CHARS) break
       if (charactersInCity(state, city.id).length >= MAX_CITY_CHARS) break
-      if (faction.resources.stone < OFFER_COST) break
-      faction.resources.stone -= OFFER_COST
-      createCharacter(state, { cityId: city.id, factionId: faction.id })
+      const character = createRecruitCharacter(state, city.id, faction.id)
+      const cost = recruitCost(character.realm, character.stage)
+      if (faction.resources.stone < cost) {
+        // 招不起就撤掉这名候选，避免生成无主幽灵角色
+        delete state.characters[character.id]
+        break
+      }
+      faction.resources.stone -= cost
     }
     city.detectProgress -= 1
   }

@@ -48,11 +48,11 @@ function acceptOpeningAlliance(state: GameState) {
 }
 
 describe('REQ-F-022/023/024 · 大地图、特殊地形与寻路', () => {
-  it('地图为 60×40，城池/资源点/秘境达到 v0.3 规模', () => {
-    expect(MAP_COLS * MAP_ROWS).toBe(2400)
-    expect(CITY_SEEDS.length).toBeGreaterThanOrEqual(24)
-    expect(SITE_SEEDS.length).toBeGreaterThanOrEqual(26)
-    expect(DUNGEON_SEEDS.length).toBeGreaterThanOrEqual(10)
+  it('地图为 72×46，城池/资源点/秘境达到 v0.5 规模', () => {
+    expect(MAP_COLS * MAP_ROWS).toBe(3312)
+    expect(CITY_SEEDS.length).toBeGreaterThanOrEqual(36)
+    expect(SITE_SEEDS.length).toBeGreaterThanOrEqual(50)
+    expect(DUNGEON_SEEDS.length).toBeGreaterThanOrEqual(18)
     expect(TERRAIN_KEYS.length).toBeGreaterThanOrEqual(14)
     for (const key of TERRAIN_KEYS) expect(TERRAINS[key].name.length).toBeGreaterThan(0)
   })
@@ -98,16 +98,20 @@ describe('REQ-F-022/023/024 · 大地图、特殊地形与寻路', () => {
 })
 
 describe('REQ-F-025/026/027/028 · 势力、外交与联盟', () => {
-  it('8 家势力，友好/敌对/中立齐备，开局有战争与使节', () => {
+  it('12 家势力，友好/敌对/中立齐备，开局有战争与使节', () => {
     const state = newGame(3201)
-    expect(Object.keys(state.factions)).toHaveLength(8)
+    expect(Object.keys(state.factions)).toHaveLength(12)
     expect(state.factions.chixiao.disposition).toBe('hostile')
     expect(state.factions.wanshou.disposition).toBe('hostile')
     expect(state.factions.youming.disposition).toBe('hostile')
+    expect(state.factions.xuehe.disposition).toBe('hostile')
     expect(state.factions.xuantian.disposition).toBe('friendly')
     expect(state.factions.yaowang.disposition).toBe('friendly')
     expect(state.factions.sanxiu.disposition).toBe('neutral')
     expect(state.factions.nanjiang.disposition).toBe('neutral')
+    expect(state.factions.taixu.disposition).toBe('friendly')
+    expect(state.factions.tianji.disposition).toBe('neutral')
+    expect(state.factions.jinwu.disposition).toBe('neutral')
     expect(state.diplomacy['chixiao|qingxuan'].status).toBe('war')
     expect(state.diplomacyOffers.length).toBeGreaterThanOrEqual(1)
   })
@@ -330,7 +334,7 @@ describe('REQ-F-037 · 存档 v3 迁移', () => {
     const loaded = result.state as GameState
     expect(loaded.schemaVersion).toBe(SCHEMA_VERSION)
     expect(loaded.mode.difficulty).toBe('normal')
-    expect(Object.keys(loaded.factions)).toHaveLength(8)
+    expect(Object.keys(loaded.factions)).toHaveLength(12)
     expect(Object.keys(loaded.cities)).toHaveLength(CITY_SEEDS.length)
     expect(Object.keys(loaded.diplomacy).length).toBeGreaterThan(0)
     expect(Object.values(loaded.cities).filter((city) => city.owner === loaded.playerId)).toHaveLength(playerCities)

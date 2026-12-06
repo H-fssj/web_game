@@ -14,6 +14,7 @@ import {
 import { REALMS, realmLabel } from '../../core/data/realms'
 import { COMPREHENSIONS, ROOTS, TRAITS } from '../../core/data/attributes'
 import { SLOT_NAMES, describeEffect, recipeOf } from '../../core/data/items'
+import { SECT_CLIQUES } from '../../core/data/sects'
 import { charactersInCity } from '../../core/state'
 import { fmtInt, fmtPct, fmtSignedPct } from '../../core/format'
 import { Bar, Empty, KV, Section, Tag, UnitLine } from '../components/Basics'
@@ -88,6 +89,11 @@ export function CharacterScreen({ charId }: { charId: string }) {
             <KV k="境界" v={realmLabel(character.realm, character.stage)} tone="gold" />
             <KV k="寿元" v={character.age + ' / ' + lifespan} />
             <KV k="忠诚" v={Math.round(character.loyalty) + ' / 120'} />
+            <KV
+              k="派系"
+              v={character.clique ? SECT_CLIQUES[character.clique].name : '无派系'}
+              tone={character.clique ? 'gold' : undefined}
+            />
             <KV k="道心" v={character.traits.includes('sword_heart') ? '剑心通明' : character.traits.includes('dao_firm') ? '道心坚定' : '未定'} />
             <KV k="心魔" v={innerDemon ? '未除 · 突破 -8%' : '无'} tone={innerDemon ? 'down' : undefined} />
           </div>
@@ -152,7 +158,7 @@ export function CharacterScreen({ charId }: { charId: string }) {
             <div style={{ marginTop: 16 }}>
               <h3 className="sub">
                 法宝与丹药
-                <small>{faction ? '府库 ' + faction.inventory.length + ' 件' : '无宗门'}</small>
+                <small>{faction ? '仓库 ' + faction.inventory.length + ' 件' : '无宗门'}</small>
               </h3>
               <div className="gear-slots">
                 {EQUIP_SLOTS.map((slot) => {
@@ -182,7 +188,7 @@ export function CharacterScreen({ charId }: { charId: string }) {
                 </div>
               ) : null}
 
-              {gearItems.length === 0 && pillItems.length === 0 ? <Empty>府库空置（去丹房 / 器坊炼制，或闯秘境）</Empty> : null}
+              {gearItems.length === 0 && pillItems.length === 0 ? <Empty>仓库空置（去丹房 / 器坊炼制，或闯秘境）</Empty> : null}
               {gearItems.map((item) => (
                 <div className="gear-row" key={item.id}>
                   <span className="nm">{itemDisplayName(item)}</span>
@@ -253,6 +259,11 @@ export function CharacterScreen({ charId }: { charId: string }) {
                 >
                   赏赐（{100 * character.realm} 灵石）
                 </Btn>
+                {character.realm >= 9 && character.stage >= 2 ? (
+                  <Btn tone="gold" onClick={() => openModal({ kind: 'ascension', charId: character.id })}>
+                    白日飞升
+                  </Btn>
+                ) : null}
               </div>
               {breakthrough.blocked ? (
                 <div style={{ marginTop: 8, fontSize: 10, color: 'var(--danger)' }}>{breakthrough.blocked}</div>

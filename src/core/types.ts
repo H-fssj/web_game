@@ -63,6 +63,11 @@ export type TraitKey = string
 export type BuildingKey = string
 export type OfficialRole = 'mayor' | 'general' | 'sheriff'
 export type AiPersona = 'pioneer' | 'conservative' | 'schemer'
+/** 宗门内部三派：剑堂 / 丹堂 / 律堂 */
+export type SectCliqueKey = 'sword' | 'alchemy' | 'law'
+/** 军团姿态：正常行军 / 主动截击 */
+export type LegionStance = 'march' | 'intercept'
+export type CoupChoice = 'yield' | 'suppress' | 'abdicate'
 
 /** 势力对玩家的基础态度，用于界面标签与 AI 初始倾向 */
 export type FactionDisposition = 'friendly' | 'neutral' | 'hostile'
@@ -190,15 +195,58 @@ export type FogMap = Record<string, 1>
 /** 城池情报：最后一次遣探的回合。0 / 缺失表示从未探明 */
 export type IntelMap = Record<CityId, number>
 
-/** 九仙 / 邪祭两条仪式胜利线的进度 */
+/** 白日飞升仪式：渡劫圆满的修士闭关 3 回合，期间可能遭遇天劫 */
+export interface AscensionRitual {
+  charId: CharId | null
+  startedTurn: number
+  completeTurn: number
+  tribulations: number
+}
+
+/** 九仙 / 邪祭 / 飞升三条仪式胜利线的进度 */
 export interface RitualState {
   /** 已取得的「仙缘」来源（秘境 ID，去重）；集齐 9 道即九仙降世 */
   seals: DungeonId[]
-  /** 邪祭血值；达到 9000 即邪祭天开 */
+  /** 邪祭血值；达到目标即邪祭天开 */
   blood: number
   /** 达成胜利的回合，便于终局展示 */
   nineImmortalsTurn: number | null
   evilSacrificeTurn: number | null
+  ascension: AscensionRitual
+  /** 最近一次血祭的回合：每回合最多一次 */
+  lastSacrificeTurn: number
+}
+
+/** 一次逼宫；玩家需在期限内决定妥协 / 镇压 / 退位 */
+export interface SectCoup {
+  clique: SectCliqueKey
+  deadlineTurn: number
+  demand: string
+}
+
+/** 势力内部权斗状态 */
+export interface SectPolitics {
+  /** 掌门权威 0–100 */
+  authority: number
+  /** 三派影响力，合计约 100 */
+  cliques: Record<SectCliqueKey, number>
+  /** 宗门动荡 0–100 */
+  unrest: number
+  /** 上一次结算回合，防重复漂移 */
+  lastTurn: number
+  coup: SectCoup | null
+  purges: number
+  appeasements: number
+  lastCoupTurn: number
+}
+
+/** AI 对某座城的最后一次观测；用于实现 AI 的信息不对称 */
+export interface AiCityIntel {
+  turn: number
+  defense: number
+  militia: number
+  characters: number
+  owner: FactionId | null
 }
 
 export type DiploStatus = 'peace' | 'war'
@@ -271,6 +319,8 @@ export interface Faction {
   motto: string
   /** 势力简介，外交页展示 */
   bio: string
+  /** 宗门内部权斗（v0.5） */
+  politics: SectPolitics
 }
 
 export interface BuildOrder {
@@ -327,6 +377,8 @@ export interface City {
   foundedYear: number
   /** 所属地理区域，界面展示用 */
   region: string
+  /** 血祭冷却结束回合（v0.5） */
+  ritualCooldownUntilTurn: number
 }
 
 export interface HistoryEntry {
@@ -349,6 +401,8 @@ export interface Character {
   root: RootKey
   comprehension: ComprehensionKey
   traits: TraitKey[]
+  /** 所属宗门派系（v0.5）；散修 / 候选也可能有倾向 */
+  clique: SectCliqueKey | null
   /** 受伤恢复的回合（不含），turn < injuredUntilTurn 时战力减半 */
   injuredUntilTurn: number
   /** 装备，每部位至多一件，值为 ItemId */
@@ -377,6 +431,12 @@ export interface Legion {
   path: HexCoord[]
   /** 路径总代价（地形移动点） */
   moveCost: number
+  /** 当前所在路径下标；缺省视为 0（旧档兼容） */
+  pathIndex?: number
+  /** 行军姿态；缺省视为 march */
+  stance?: LegionStance
+  /** 主动截击锁定的敌军军团 */
+  interceptTargetId?: string | null
 }
 
 export type SiteKind = 'vein' | 'herb' | 'beast' | 'jade' | 'relic'
@@ -437,6 +497,14 @@ export interface GameStats {
   duelsWon: number
   /** 邪祭献祭次数 */
   sacrifices: number
+  /** 成功镇压逼宫次数 */
+  coupsSurvived: number
+  /** 清洗派系次数 */
+  purges: number
+  /** 血祭反噬次数 */
+  sacrificeBacklashes: number
+  /** 飞升仪式完成次数 */
+  ascensions: number
 }
 
 export interface GameState {
@@ -465,8 +533,10 @@ export interface GameState {
   fog: FogMap
   /** 城池情报：最后遣探回合 */
   intel: IntelMap
-  /** 九仙 / 邪祭胜利线 */
+  /** 九仙 / 邪祭 / 飞升胜利线 */
   ritual: RitualState
+  /** AI 势力对城池的最后观测；玩家不写入，也不参与派生 */
+  aiIntel: Record<FactionId, Record<CityId, AiCityIntel>>
   /** 势力两两关系，键为 [a,b].sort().join('|') */
   diplomacy: Record<string, DiploPair>
   /** 联盟，按 id 索引 */
@@ -498,10 +568,17 @@ export type Command =
   | { kind: 'award'; charId: CharId }
   | { kind: 'sendLegion'; fromCityId: CityId; toCityId: CityId; charIds: CharId[]; militia: number }
   | { kind: 'sendReinforcement'; fromCityId: CityId; toCityId: CityId; charIds: CharId[]; militia: number }
+  | { kind: 'setLegionStance'; legionId: LegionId; stance: LegionStance }
+  | { kind: 'redirectLegion'; legionId: LegionId; toCityId: CityId }
   | { kind: 'scout'; fromCityId: CityId; targetCityId: CityId }
   | { kind: 'assassinate'; fromCityId: CityId; assassinId: CharId; targetCharId: CharId }
   | { kind: 'duel'; fromCityId: CityId; championId: CharId; targetCharId: CharId }
   | { kind: 'sacrifice'; cityId: CityId }
+  | { kind: 'ascend'; charId: CharId }
+  | { kind: 'sectAppease'; clique: SectCliqueKey }
+  | { kind: 'sectPurge'; clique: SectCliqueKey }
+  | { kind: 'sectPromote'; clique: SectCliqueKey }
+  | { kind: 'resolveCoup'; choice: CoupChoice }
   | { kind: 'breakthrough'; charId: CharId }
   | { kind: 'breakthroughAll' }
   | { kind: 'setAutoBreakthrough'; enabled: boolean }

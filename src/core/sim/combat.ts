@@ -5,11 +5,14 @@
 import type { Character, City, GameState, Legion } from '../types'
 import { charPower, cityDefensePower, legionPower } from '../selectors'
 import { charactersInCity } from '../state'
-import { canAttack } from '../diplomacy'
+import { areAllied, canAttack, isAtWar } from '../diplomacy'
+import { TERRAINS } from '../data/terrain'
+import { terrainAtHex } from '../data/map'
+import { hexDistance } from '../hex'
 import { chance, nextFloat } from '../rng'
 import { addLog } from './log'
 import { evacuateCity, moveCharacterToCity, nearestFriendlyCity, removeCharacter } from './characters'
-import { applyMarchAttrition } from './movement'
+import { legionPathIndex, legionPosition } from './movement'
 
 interface LossResult {
   charIds: string[]
@@ -68,12 +71,109 @@ function deleteLegion(state: GameState, legionId: string): void {
   delete state.legions[legionId]
 }
 
+export function legionHasArrived(legion: Legion): boolean {
+  if (legion.path && legion.path.length > 1) {
+    return legionPathIndex(legion) >= legion.path.length - 1
+  }
+  return legion.arriveTurn <= 0
+}
+
 export function resolveArrivals(state: GameState): string[] {
   const messages: string[] = []
   for (const legion of Object.values(state.legions)) {
-    if (legion.arriveTurn <= state.turn) messages.push(resolveLegionArrival(state, legion))
+    const arrived =
+      legion.path && legion.path.length > 1
+        ? legionPathIndex(legion) >= legion.path.length - 1 ||
+          (legionPathIndex(legion) === 0 && legion.arriveTurn <= state.turn)
+        : legion.arriveTurn <= state.turn
+    if (arrived) {
+      const message = resolveLegionArrival(state, legion)
+      if (message) messages.push(message)
+    }
   }
   return messages
+}
+
+/**
+ * 军团拦截：敌我军团在 1 格内相遇即打野战（主动截击姿态会在 3 格内靠拢）。
+ * 每支军团每回合最多参与一场野战，避免双方在同一格反复结算。
+ */
+export function resolveInterceptions(state: GameState): string[] {
+  const messages: string[] = []
+  const engaged = new Set<string>()
+  const legions = Object.values(state.legions).sort((a, b) => a.id.localeCompare(b.id))
+  for (const attacker of legions) {
+    if (!state.legions[attacker.id] || engaged.has(attacker.id)) continue
+    const attackerPos = legionPosition(state, attacker)
+    const candidates = Object.values(state.legions)
+      .filter((other) => other.id !== attacker.id && !engaged.has(other.id))
+      .filter((other) => {
+        if (other.factionId === attacker.factionId) return false
+        if (!isAtWar(state, attacker.factionId, other.factionId)) return false
+        if (areAllied(state, attacker.factionId, other.factionId)) return false
+        return hexDistance(attackerPos, legionPosition(state, other)) <= 1
+      })
+      .sort((a, b) => {
+        const da = hexDistance(attackerPos, legionPosition(state, a))
+        const db = hexDistance(attackerPos, legionPosition(state, b))
+        return da - db || a.id.localeCompare(b.id)
+      })
+    const defender = candidates[0]
+    if (!defender) continue
+    engaged.add(attacker.id)
+    engaged.add(defender.id)
+    const message = resolveFieldBattle(state, attacker, defender)
+    if (message) messages.push(message)
+  }
+  return messages
+}
+
+/** 野战：双方按战力比判定，败方残部退回最近友城，胜方继续行军 */
+export function resolveFieldBattle(state: GameState, attacker: Legion, defender: Legion): string {
+  const attackerFaction = state.factions[attacker.factionId]
+  const defenderFaction = state.factions[defender.factionId]
+  if (!attackerFaction?.alive || !defenderFaction?.alive) return ''
+  const attackerPower = legionPower(state, attacker)
+  const defenderPower = legionPower(state, defender)
+  const terrainHex = legionPosition(state, defender)
+  const terrainName = TERRAINS[terrainAtHex(terrainHex)].name
+  const winChance = Math.min(
+    0.92,
+    Math.max(0.08, attackerPower / Math.max(1, attackerPower + defenderPower)),
+  )
+  state.stats.battles += 1
+  const attackerWins = nextFloat(state) < winChance
+  const atk = applyLoss(state, attacker.charIds, attacker.militia, attackerWins ? 0.3 : 0.55)
+  const def = applyLoss(state, defender.charIds, defender.militia, attackerWins ? 0.55 : 0.3)
+  for (const id of atk.deaths) removeCharacter(state, id, ' 战死于' + terrainName + '野战')
+  for (const id of def.deaths) removeCharacter(state, id, ' 战死于' + terrainName + '野战')
+  attacker.charIds = atk.charIds
+  attacker.militia = atk.militia
+  defender.charIds = def.charIds
+  defender.militia = def.militia
+
+  const loser = attackerWins ? defender : attacker
+  const winner = attackerWins ? attacker : defender
+  const winnerFaction = attackerWins ? attackerFaction : defenderFaction
+  const loserFaction = attackerWins ? defenderFaction : attackerFaction
+  const refuge = nearestFriendlyCity(state, loser.fromCityId, loser.factionId)
+  for (const id of [...loser.charIds]) {
+    const character = state.characters[id]
+    if (!character) continue
+    if (refuge) moveCharacterToCity(state, character, refuge.id)
+    else removeCharacter(state, character.id, ' 野战溃败，不知所踪')
+  }
+  delete state.legions[loser.id]
+  if (winner.charIds.length === 0 && winner.militia <= 0) {
+    delete state.legions[winner.id]
+  }
+  addLog(
+    state,
+    winnerFaction.name + ' 军团在 ' + terrainName + ' 截击 ' + loserFaction.name + ' 军团，' +
+      (refuge ? loserFaction.name + ' 残部退往 ' + refuge.name : loserFaction.name + ' 全军覆没') + '。',
+    'war',
+  )
+  return winnerFaction.name + ' 在' + terrainName + '截击得手'
 }
 
 export function resolveLegionArrival(state: GameState, legion: Legion): string {
@@ -84,8 +184,7 @@ export function resolveLegionArrival(state: GameState, legion: Legion): string {
     return ''
   }
 
-  // 行军损耗先结算，再判断抵达后的归属
-  applyMarchAttrition(state, legion)
+  // 行军损耗已在逐格推进时结算，这里直接判断抵达后的归属
   if (legion.militia <= 0 && legion.charIds.length === 0) {
     deleteLegion(state, legion.id)
     addLog(state, faction.name + ' 一支军团在途中损耗殆尽。', 'bad')

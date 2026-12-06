@@ -1569,3 +1569,315 @@ h3.sub small {
     padding: 3px 6px;
   }
 }
+
+/* ---------------- v0.5 仓库扩展 ---------------- */
+.warehouse-cats .tabs {
+  flex-wrap: wrap;
+}
+.warehouse-overview {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 8px 0 12px;
+}
+.warehouse-cat-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 12px 14px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.015);
+}
+.warehouse-cat-card:hover {
+  border-color: rgba(201, 169, 97, 0.35);
+  background: rgba(201, 169, 97, 0.05);
+}
+.warehouse-cat-card .nm {
+  font-family: var(--font-title);
+  font-size: 14px;
+  letter-spacing: 2px;
+  color: var(--text);
+}
+.warehouse-cat-card b {
+  font-family: var(--font-num);
+  font-size: 22px;
+  font-weight: 400;
+  color: var(--gold);
+}
+.warehouse-cat-card .desc {
+  font-size: 9px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.warehouse-cat-card.off {
+  opacity: 0.65;
+}
+.warehouse-cat-card.wide {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+}
+.item-card {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.012);
+}
+.item-card-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.item-card-head b {
+  font-size: 13px;
+  font-weight: 500;
+}
+.item-card-desc {
+  margin-top: 5px;
+  font-size: 10px;
+  line-height: 1.7;
+  color: var(--jade);
+}
+.item-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.06);
+}
+.item-card-actions select {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 7px;
+  color: var(--text);
+  background: #0b1310;
+  border: 1px solid rgba(201, 169, 97, 0.22);
+  font-size: 10px;
+}
+.warehouse-future {
+  padding: 22px;
+  border: 1px dashed rgba(201, 169, 97, 0.3);
+  background: rgba(201, 169, 97, 0.03);
+}
+.warehouse-future p {
+  font-size: 11px;
+  line-height: 1.9;
+  color: var(--muted);
+}
+
+/* ---------------- v0.5 宗门权斗 ---------------- */
+.sheet.sect {
+  width: min(860px, 94vw);
+}
+.sect-body {
+  padding: 14px 18px 18px;
+  max-height: 78vh;
+  overflow-y: auto;
+}
+.sect-top {
+  display: flex;
+  gap: 18px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.sect-stats {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 18px;
+}
+.sect-bonus {
+  flex: 1;
+  padding: 10px 12px;
+  border: 1px solid rgba(201, 169, 97, 0.18);
+  background: rgba(201, 169, 97, 0.04);
+}
+.sect-bonus .nm {
+  font-family: var(--font-title);
+  font-size: 15px;
+  color: var(--gold);
+  letter-spacing: 2px;
+}
+.sect-bonus .desc {
+  margin-top: 4px;
+  font-size: 10px;
+  line-height: 1.8;
+  color: var(--muted);
+}
+.coup-banner {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(181, 68, 46, 0.5);
+  background: rgba(181, 68, 46, 0.08);
+}
+.coup-banner .tt {
+  font-family: var(--font-title);
+  font-size: 15px;
+  letter-spacing: 2px;
+  color: var(--danger);
+}
+.coup-banner .dd {
+  margin-top: 5px;
+  font-size: 11px;
+  line-height: 1.8;
+  color: var(--text);
+}
+.coup-warning {
+  margin-top: 8px;
+  padding: 8px 9px;
+  font-size: 10px;
+  line-height: 1.8;
+  color: var(--danger);
+  border: 1px solid rgba(181, 68, 46, 0.38);
+  background: rgba(181, 68, 46, 0.06);
+}
+.clique-card {
+  padding: 10px 12px;
+  margin-bottom: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.012);
+}
+.clique-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.clique-head .glyph {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-title);
+  font-size: 13px;
+  border: 1px solid;
+}
+.clique-head b {
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 2px;
+}
+.clique-head .meta {
+  margin-left: auto;
+  font-size: 9px;
+  color: var(--muted);
+}
+.clique-note {
+  margin-top: 5px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.clique-bonus {
+  margin-top: 3px;
+  font-size: 9px;
+  color: rgba(201, 169, 97, 0.85);
+}
+.sect-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 8px;
+}
+.sect-rules {
+  font-size: 10px;
+  line-height: 1.9;
+  color: var(--muted);
+}
+
+/* ---------------- v0.5 军团指令 ---------------- */
+.sheet.legion {
+  width: min(900px, 94vw);
+}
+.legion-body {
+  padding: 14px 18px 18px;
+  max-height: 78vh;
+  overflow-y: auto;
+}
+.legion-list {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+.legion-detail {
+  border-top: 1px solid var(--line-soft);
+  padding-top: 12px;
+}
+.legion-pathnote {
+  margin-top: 5px;
+  font-size: 10px;
+  line-height: 1.8;
+  color: var(--muted);
+}
+.legion-redirect {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.legion-redirect select {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  color: var(--text);
+  background: #0b1310;
+  border: 1px solid rgba(201, 169, 97, 0.22);
+  font-size: 11px;
+}
+
+/* ---------------- v0.5 白日飞升 ---------------- */
+.sheet.ascension {
+  width: min(720px, 94vw);
+}
+.ascension-body {
+  padding: 14px 18px 18px;
+}
+.ascension-hero {
+  padding: 18px;
+  margin-bottom: 12px;
+  text-align: center;
+  border: 1px solid rgba(201, 169, 97, 0.28);
+  background: radial-gradient(circle at 50% 0%, rgba(201, 169, 97, 0.12), transparent 70%);
+}
+.ascension-hero .tt {
+  font-family: var(--font-title);
+  font-size: 22px;
+  letter-spacing: 6px;
+  color: var(--gold);
+}
+.ascension-hero .desc {
+  margin-top: 8px;
+  font-size: 11px;
+  line-height: 1.9;
+  color: var(--muted);
+}
+
+/* 顶部胜利标签增加到 6 个时允许换行 */
+.victory {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 4px;
+}
+@media (max-width: 1680px) {
+  .victory {
+    gap: 5px;
+  }
+  .victory .vtag {
+    padding: 3px 6px;
+    font-size: 10px;
+  }
+}
+.legion-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px 20px;
+  padding: 8px 0;
+}
+.legion-stats .kv {
+  padding: 2px 0;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.05);
+}
+.legion-stats .kv:nth-child(odd) {
+  border-right: 1px solid rgba(255, 255, 255, 0.05);
+  padding-right: 16px;
+}

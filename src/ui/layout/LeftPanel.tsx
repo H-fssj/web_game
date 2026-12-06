@@ -5,10 +5,13 @@ import {
   diplomacyRows,
   dungeonPreview,
   factionSummary,
+  inventoryTotal,
   manualBreakthroughList,
+  sectPoliticsView,
   stanceName,
   victoryProgress,
 } from '../../core/selectors'
+import { legionPathIndex } from '../../core/sim/movement'
 import { REALMS, realmLabel } from '../../core/data/realms'
 import { tierTotals } from '../../core/data/materials'
 import { allianceOf } from '../../core/diplomacy'
@@ -20,7 +23,6 @@ import { Btn } from '../components/Controls'
 export function LeftPanel() {
   const game = useGameStore((state) => state.game)
   const openModal = useGameStore((state) => state.openModal)
-  const selectCity = useGameStore((state) => state.selectCity)
   const dispatch = useGameStore((state) => state.dispatch)
 
   const playerId = game.playerId
@@ -31,12 +33,14 @@ export function LeftPanel() {
   const playerMaterials = game.factions[playerId].resources.materials
   const materialTotals = tierTotals(playerMaterials)
   const totalMaterials = Object.values(playerMaterials).reduce((sum, amount) => sum + amount, 0)
+  const totalItems = inventoryTotal(game, playerId)
+  const politics = sectPoliticsView(game, playerId)
   const ownedCities = Object.values(game.cities).filter((city) => city.owner === playerId)
   const buildOrders = ownedCities.flatMap((city) =>
     city.queue.map((order) => ({ city, order })),
   )
   const legions = Object.values(game.legions).filter((legion) => legion.factionId === playerId)
-  const todoCount = game.offers.length + buildOrders.length + legions.length
+  const todoCount = game.offers.length + buildOrders.length + legions.length + (politics.coup ? 1 : 0)
 
   const manual = manualBreakthroughList(game, playerId)
   const auto = autoBreakthroughList(game, playerId)
@@ -74,8 +78,8 @@ export function LeftPanel() {
         <div style={{ fontSize: 10, color: 'var(--muted)', lineHeight: 1.6, marginBottom: 6 }}>
           {victory.hegemony.enabled
             ? victory.hegemony.leader
-              ? '你为盟主：联盟控制六域且你占其中一半以上即胜利'
-              : '需先当选盟主，联盟控制六域'
+              ? '你为盟主：联盟控制八域且你占其中一半以上即胜利'
+              : '需先当选盟主，联盟控制八域'
             : '「铁血征服」已关闭联盟胜利线'}
         </div>
         <KV k="统一征服" v={victory.conquest.current + ' / ' + victory.conquest.total} />
@@ -96,7 +100,31 @@ export function LeftPanel() {
             tone={victory.ritual.blood > 0 ? 'down' : undefined}
           />
           <Bar value={victory.ritual.blood / victory.ritual.bloodGoal} tone="red" />
-          <div className="ritual-note">在城池面板以人口献祭；九千血值即邪祭天开。</div>
+          <div className="ritual-note">需血祭坛；每回合限一次、同城冷却 4 回合，人口与反噬随血值加重。</div>
+        </div>
+        <div className="ritual-line">
+          <KV
+            k="白日飞升"
+            v={
+              victory.ascension.active
+                ? victory.ascension.charName + ' · ' + (victory.ascension.complete ? '破关' : '剩 ' + victory.ascension.remainingTurns + ' 回合')
+                : '未开启'
+            }
+            tone={victory.ascension.active ? 'gold' : undefined}
+          />
+          <Bar value={victory.ascension.active ? 0.6 : 0} tone="gold" />
+          <div className="ritual-note">渡劫圆满弟子可闭关飞升；3 回合后破关即胜，途中可能遭天劫。</div>
+        </div>
+        <div className="ritual-line">
+          <KV
+            k="万民归心"
+            v={Math.round(victory.mandate.share * 100) + '% · 忠诚 ' + Math.round(victory.mandate.averageLoyalty)}
+            tone={victory.mandate.eligible ? 'gold' : undefined}
+          />
+          <Bar value={victory.mandate.share} tone="gold" />
+          <div className="ritual-note">
+            占半数以上城池、平均忠诚 ≥{victory.mandate.goalAverage}、单城 ≥{victory.mandate.goalMin}、声望 ≥{victory.mandate.goalReputation} 即德化天下。
+          </div>
         </div>
       </Section>
 
@@ -145,15 +173,19 @@ export function LeftPanel() {
             onClick={() => openModal({ kind: 'city', cityId: city.id })}
           />
         ))}
-        {legions.map((legion) => (
-          <ListRow
-            key={legion.id}
-            dot="r"
-            title={'军团 → ' + (game.cities[legion.targetCityId]?.name ?? '')}
-            sub={(legion.arriveTurn <= game.turn ? '即将抵达' : legion.arriveTurn - game.turn + ' 回合后抵达')}
-            onClick={() => selectCity(legion.fromCityId)}
-          />
-        ))}
+        {legions.map((legion) => {
+          const index = legionPathIndex(legion)
+          const stance = legion.stance === 'intercept' ? '主动截击' : '行军'
+          return (
+            <ListRow
+              key={legion.id}
+              dot={legion.stance === 'intercept' ? 'r' : ''}
+              title={'军团 → ' + (game.cities[legion.targetCityId]?.name ?? '')}
+              sub={stance + ' · ' + (index + 1) + '/' + Math.max(1, legion.path.length) + ' 格 · 剩 ' + Math.max(0, legion.arriveTurn - game.turn) + ' 回合'}
+              onClick={() => openModal({ kind: 'legion', legionId: legion.id })}
+            />
+          )
+        })}
         {upgrades.slice(0, 2).map((city) => (
           <ListRow
             key={'up-' + city.id}
@@ -162,6 +194,43 @@ export function LeftPanel() {
             onClick={() => openModal({ kind: 'city', cityId: city.id })}
           />
         ))}
+      </Section>
+
+      <Section title="宗门权斗" note={'权威 ' + Math.round(politics.authority)}>
+        <KV
+          k="掌门权威"
+          v={Math.round(politics.authority) + ' / 100'}
+          tone={politics.authority < 45 ? 'down' : 'up'}
+        />
+        <Bar value={politics.authority / 100} tone={politics.authority < 45 ? 'red' : 'gold'} />
+        <KV k="宗门动荡" v={Math.round(politics.unrest) + ' / 100'} tone={politics.unrest > 45 ? 'down' : undefined} />
+        {politics.cliques.map((clique) => (
+          <div className="faction-row" key={clique.key}>
+            <span className="flag" style={{ background: clique.color }} />
+            <b>{clique.name}</b>
+            <span>
+              影响 {Math.round(clique.influence)}% · {clique.members} 人
+            </span>
+          </div>
+        ))}
+        {politics.coup ? (
+          <div className="coup-warning">
+            {politics.coup.name}逼宫：{politics.coup.demand}
+            <br />
+            最后期限：第 {politics.coup.deadlineTurn} 回合
+            <div className="btnrow" style={{ padding: '8px 0 0' }}>
+              <Btn size="sm" tone="gold" onClick={() => openModal({ kind: 'sect' })}>
+                处理逼宫
+              </Btn>
+            </div>
+          </div>
+        ) : (
+          <div className="btnrow" style={{ padding: '8px 0 0' }}>
+            <Btn size="sm" tone="dim" onClick={() => openModal({ kind: 'sect' })}>
+              打开宗门权斗
+            </Btn>
+          </div>
+        )}
       </Section>
 
       <Section title="突破待办" note={manual.length + autoCount + ' 人'}>
@@ -254,17 +323,18 @@ export function LeftPanel() {
         ) : null}
       </Section>
 
-      <Section title="材料仓库" note={fmtInt(totalMaterials)}>
+      <Section title="仓库" note={fmtInt(totalMaterials) + ' 材料 · ' + totalItems + ' 成品'}>
         {[5, 4, 3, 2, 1].map((tier) => (
           <KV key={tier} k={tier + ' 阶材料'} v={fmtInt(materialTotals[tier] ?? 0)} />
         ))}
+        <KV k="丹药 / 装备 / 宝物" v={totalItems + ' 件'} />
         <div className="btnrow" style={{ padding: '8px 0 0' }}>
           <Btn tone="gold" onClick={() => openModal({ kind: 'warehouse' })}>
-            打开材料仓库
+            打开仓库
           </Btn>
         </div>
         <div style={{ marginTop: 8, fontSize: 10, color: 'var(--muted)', lineHeight: 1.7 }}>
-          灵草 / 矿石 / 兽材 / 灵玉 / 遗物共 25 种；可在仓库查看来源、按阶筛选与坊市买卖。
+          材料与成品已合并入库；按品类标签查看，符纂等新品类以后会自动出现在仓库里。
         </div>
       </Section>
 

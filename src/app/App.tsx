@@ -16,6 +16,9 @@ import { CraftScreen } from '../ui/screens/CraftScreen'
 import { DungeonScreen } from '../ui/screens/DungeonScreen'
 import { StartScreen } from '../ui/screens/StartScreen'
 import { WarehouseScreen } from '../ui/screens/WarehouseScreen'
+import { SectScreen } from '../ui/screens/SectScreen'
+import { LegionScreen } from '../ui/screens/LegionScreen'
+import { AscensionScreen } from '../ui/screens/AscensionScreen'
 import { EndingScreen, HelpScreen, MenuScreen } from '../ui/screens/SystemScreens'
 import { Toast } from '../ui/components/Controls'
 
@@ -72,6 +75,9 @@ export function App() {
         <DungeonScreen initialCityId={ui.modal.cityId} initialDungeonId={ui.modal.dungeonId} />
       ) : null}
       {ui.modal?.kind === 'warehouse' ? <WarehouseScreen /> : null}
+      {ui.modal?.kind === 'sect' ? <SectScreen /> : null}
+      {ui.modal?.kind === 'legion' ? <LegionScreen legionId={ui.modal.legionId} /> : null}
+      {ui.modal?.kind === 'ascension' ? <AscensionScreen charId={ui.modal.charId} /> : null}
       {ui.modal?.kind === 'menu' ? <MenuScreen /> : null}
       {ui.modal?.kind === 'help' ? <HelpScreen /> : null}
 

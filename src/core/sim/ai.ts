@@ -4,7 +4,6 @@
  */
 import type { BuildingKey, City, FactionId, GameState } from '../types'
 import {
-  cityDefensePower,
   charPower,
   buildOption,
   officialCandidates,
@@ -16,6 +15,7 @@ import { charactersInCity } from '../state'
 import { stageExpNeed } from '../data/realms'
 import { hexDistance } from '../hex'
 import { areAllied, allianceOf, isAtWar, relationOf } from '../diplomacy'
+import { aiKnownCities, aiScoutOnce } from './aiIntel'
 import { travelInfo } from './movement'
 import { declareWar } from './diplomacy'
 import { attemptBreakthrough } from './cultivation'
@@ -132,14 +132,11 @@ function considerAttack(state: GameState, factionId: FactionId, cities: City[]):
   const aggression = Math.min(1.8, (faction?.ai?.aggression ?? 0.5) * factionAggressionMultiplier(state))
   const alliance = allianceOf(state, factionId)
   const allianceTarget = alliance && alliance.leaderId === factionId ? alliance.targetCityId : null
-  // 同一回合内城池守备不会变，缓存城防，避免对每对城池重复算经济
-  const defenseCache = new Map<string, number>()
-  const defenseOf = (city: City): number => {
-    const cached = defenseCache.get(city.id)
-    if (cached !== undefined) return cached
-    const value = cityDefensePower(state, city)
-    defenseCache.set(city.id, value)
-    return value
+  // v0.5：只对自己看见 / 记得的城池做攻击决策；旧报城防按时间虚高估计
+  const knowledge = new Map(aiKnownCities(state, factionId).map((entry) => [entry.city.id, entry]))
+  if (knowledge.size === 0) {
+    aiScoutOnce(state, factionId)
+    return false
   }
 
   let best:
@@ -160,12 +157,14 @@ function considerAttack(state: GameState, factionId: FactionId, cities: City[]):
     for (const to of Object.values(state.cities)) {
       if (to.owner === factionId) continue
       if (to.owner && areAllied(state, factionId, to.owner)) continue
+      const known = knowledge.get(to.id)
+      if (!known) continue
       // 先按直线距离粗筛，避免为全图每对城池做寻路
       if (hexDistance(from.hex, to.hex) > 14) continue
       const atWar = !to.owner || isAtWar(state, factionId, to.owner)
       const travel = travelInfo(state, from.id, to.id)
       if (!travel.reachable || travel.turns > 8) continue
-      const defense = defenseOf(to)
+      const defense = known.defense
       const win = power / Math.max(1, power + defense)
 
       if (!atWar && to.owner) {
@@ -183,12 +182,16 @@ function considerAttack(state: GameState, factionId: FactionId, cities: City[]):
     }
   }
 
-  if (!best) return false
+  if (!best) {
+    aiScoutOnce(state, factionId)
+    return false
+  }
   if (best.needsWar && best.to.owner) {
     const error = declareWar(state, factionId, best.to.owner)
     if (error) return false
   }
-  const result = dispatchLegion(state, factionId, best.from.id, best.to.id, best.charIds, best.militia)
+  const stance = (faction?.ai?.persona === 'pioneer' || (faction?.ai?.aggression ?? 0) >= 0.7) ? 'intercept' : 'march'
+  const result = dispatchLegion(state, factionId, best.from.id, best.to.id, best.charIds, best.militia, { stance })
   return !result.error
 }
 

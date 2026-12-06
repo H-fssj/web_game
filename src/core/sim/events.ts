@@ -4,12 +4,12 @@ import { EVENTS, type EventDef } from '../data/events'
 import { QUALITY_WEIGHTS, RECIPES } from '../data/items'
 import { materialIdsOf, materialName } from '../data/materials'
 import { chance, pickOne, pickWeighted, randInt } from '../rng'
-import { createCharacter, makeId } from '../state'
+import { createRecruitCharacter, makeId, recruitCost } from '../state'
 import { stageExpNeed } from '../data/realms'
 import { itemDisplayName, modeModifiers } from '../selectors'
 import { fmtInt, fmtSigned, fmtSignedPct } from '../format'
 import { addLog } from './log'
-import { MAX_OFFERS, OFFER_COST } from './economy'
+import { MAX_OFFERS } from './economy'
 
 /** 每回合触发随机事件的基准概率；难度与「天灾」条件会再乘系数 */
 export const EVENT_CHANCE = 0.22
@@ -121,12 +121,12 @@ function applyEvent(state: GameState, def: EventDef, faction: Faction): string[]
         if (state.offers.length >= MAX_OFFERS) break
         const city = cities.length > 0 ? pickOne(state, cities) : null
         if (!city) break
-        const character = createCharacter(state, { cityId: city.id, factionId: null })
+        const character = createRecruitCharacter(state, city.id, null)
         state.offers.push({
           id: makeId(state, 'offer'),
           cityId: city.id,
           characterId: character.id,
-          cost: OFFER_COST,
+          cost: recruitCost(character.realm, character.stage),
         })
         summary.push('新弟子候选')
         break

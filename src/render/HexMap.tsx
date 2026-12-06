@@ -103,7 +103,7 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
     return () => element.removeEventListener('wheel', onWheel)
   }, [])
 
-  // 以宽高同时约束计算格子大小，v0.3 的 60×40 大地图默认一屏可见
+  // 以宽高同时约束计算格子大小，v0.5 的 72×46 大地图默认一屏可见
   const fitR = Math.min(
     (box.width - 24) / (FX * (MAP_COLS + 0.5)),
     (box.height - 20) / (1.5 * (MAP_ROWS - 1) + 2),
@@ -390,24 +390,25 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
             if (!from || !to) return null
             const pathHexes = legion.path && legion.path.length >= 2 ? legion.path : []
             const points = pathHexes.length > 0 ? pathHexes.map((hex) => point(hex.c, hex.r)) : [from, to]
-            const span = Math.max(1, legion.arriveTurn - legion.departTurn)
-            const progress = Math.min(1, Math.max(0, (game.turn - legion.departTurn) / span))
-            const segment = Math.min(points.length - 1, Math.max(0, Math.floor(progress * (points.length - 1))))
-            const nextPoint = points[Math.min(points.length - 1, segment + 1)]
-            const currentPoint = points[segment]
-            const localT = segment >= points.length - 1 ? 0 : progress * (points.length - 1) - segment
-            const x = currentPoint.x + (nextPoint.x - currentPoint.x) * localT
-            const y = currentPoint.y + (nextPoint.y - currentPoint.y) * localT
+            const currentPoint = point(currentHex.c, currentHex.r)
+            const index = Math.max(0, Math.min(points.length - 1, Math.floor(legion.pathIndex ?? 0)))
+            const remaining = points.slice(index)
             const color = factionColor(game, legion.factionId)
             const flag = Math.max(12, R * 0.8)
+            const x = currentPoint.x
+            const y = currentPoint.y
             return (
               <g key={legion.id} className="legion-node">
-                <title>{factionName(game, legion.factionId) + ' 军团 → ' + (game.cities[legion.targetCityId]?.name ?? '')}</title>
+                <title>
+                  {factionName(game, legion.factionId) + ' 军团 → ' + (game.cities[legion.targetCityId]?.name ?? '') +
+                    ' · ' + (legion.stance === 'intercept' ? '主动截击' : '行军') +
+                    ' · 第 ' + (index + 1) + '/' + points.length + ' 格'}
+                </title>
                 <polyline
-                  points={points.map((p) => p.x + ',' + p.y).join(' ')}
+                  points={remaining.map((p) => p.x + ',' + p.y).join(' ')}
                   fill="none"
                   stroke={color}
-                  strokeOpacity={0.28}
+                  strokeOpacity={0.3}
                   strokeWidth={1}
                   strokeDasharray="2 6"
                 />
@@ -418,6 +419,9 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
                   opacity={0.92}
                 />
                 <circle cx={x + 6} cy={y - 2} r={2.6} fill={color} />
+                {legion.stance === 'intercept' ? (
+                  <circle cx={x + 6} cy={y - 2} r={flag * 0.42} fill="none" stroke={color} strokeWidth={0.8} strokeDasharray="2 2" opacity={0.8} />
+                ) : null}
               </g>
             )
           })}

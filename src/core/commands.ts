@@ -7,6 +7,7 @@
 import type { Command, CommandResult, GameState, OfficialRole, RealmTier } from './types'
 import { cloneState } from './rng'
 import { REALMS } from './data/realms'
+import { SECT_CLIQUES } from './data/sects'
 import { fmtInt } from './format'
 import { breakthroughPreview, modeModifiers, roleRequiredRealm } from './selectors'
 import { addLog } from './sim/log'
@@ -14,11 +15,12 @@ import { endTurn, checkVictory } from './sim/turn'
 import { cancelConstruction, startConstruction } from './sim/build'
 import { attemptBreakthrough, bulkBreakthrough } from './sim/cultivation'
 import { startCityUpgrade } from './sim/cityUpgrade'
-import { dispatchLegion, dispatchReinforcement } from './sim/movement'
+import { dispatchLegion, dispatchReinforcement, redirectLegion, setLegionStance } from './sim/movement'
 import { exploreDungeon } from './sim/dungeon'
 import { assassinate, duel } from './sim/covert'
 import { scoutCity } from './sim/fog'
-import { sacrificeCity } from './sim/ritual'
+import { sacrificeCity, startAscension } from './sim/ritual'
+import { appeaseClique, promoteClique, purgeClique, resolveCoupInternal } from './sim/politics'
 import { buyMaterial, craftItem, equipItem, sellMaterial, unequipItem, usePill } from './sim/crafting'
 import {
   acceptDiploOffer,
@@ -221,9 +223,58 @@ function execute(state: GameState, command: Command, messages: string[]): string
     case 'sacrifice': {
       const error = sacrificeCity(state, playerId, command.cityId)
       if (error) return error
-      messages.push('血祭完成：血值 +1000')
+      messages.push('血祭完成，当前血值 ' + state.ritual.blood)
       const ending = checkVictory(state)
       if (ending) messages.push('终局：' + ending)
+      return null
+    }
+
+    case 'ascend': {
+      const error = startAscension(state, playerId, command.charId)
+      if (error) return error
+      messages.push('飞升仪式已开启，闭关 3 回合')
+      return null
+    }
+
+    case 'setLegionStance': {
+      const error = setLegionStance(state, playerId, command.legionId, command.stance)
+      if (error) return error
+      messages.push(command.stance === 'intercept' ? '军团改为主动截击' : '军团改为直奔目标')
+      return null
+    }
+
+    case 'redirectLegion': {
+      const error = redirectLegion(state, playerId, command.legionId, command.toCityId)
+      if (error) return error
+      messages.push('军团已改道 ' + (state.cities[command.toCityId]?.name ?? ''))
+      return null
+    }
+
+    case 'sectAppease': {
+      const error = appeaseClique(state, playerId, command.clique)
+      if (error) return error
+      messages.push('已安抚' + (SECT_CLIQUES[command.clique]?.name ?? '该派'))
+      return null
+    }
+
+    case 'sectPurge': {
+      const error = purgeClique(state, playerId, command.clique)
+      if (error) return error
+      messages.push('已清洗' + (SECT_CLIQUES[command.clique]?.name ?? '该派'))
+      return null
+    }
+
+    case 'sectPromote': {
+      const error = promoteClique(state, playerId, command.clique)
+      if (error) return error
+      messages.push('已擢升' + (SECT_CLIQUES[command.clique]?.name ?? '该派'))
+      return null
+    }
+
+    case 'resolveCoup': {
+      const result = resolveCoupInternal(state, playerId, command.choice, false)
+      if (result.message) messages.push(result.message)
+      if (result.ended) messages.push('终局：' + (state.ending ?? '宗门易主'))
       return null
     }
 

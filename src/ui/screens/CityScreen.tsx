@@ -2,20 +2,22 @@
 import { useState } from 'react'
 import { useGameStore } from '../../store/gameStore'
 import type { BuildingKey, City, GameState, OfficialRole } from '../../core/types'
-import { buildOption, cityDefensePower, cityEconomy, cityUpgradeOption, officialCandidates, usedSlots } from '../../core/selectors'
+import {
+  buildOption,
+  cityDefensePower,
+  cityEconomy,
+  cityUpgradeOption,
+  officialCandidates,
+  sacrificeQuote,
+  usedSlots,
+} from '../../core/selectors'
 import { BUILDINGS, BUILDING_KEYS, buildingMaxLevel } from '../../core/data/buildings'
 import { CITY_LEVELS } from '../../core/data/cityLevels'
 import { realmLabel } from '../../core/data/realms'
 import { COMPREHENSIONS, ROOTS } from '../../core/data/attributes'
 import { charactersInCity } from '../../core/state'
 import { fmtInt, fmtSigned } from '../../core/format'
-import {
-  EVIL_SACRIFICE_GOAL,
-  SACRIFICE_BLOOD,
-  SACRIFICE_LOYALTY,
-  SACRIFICE_MIN_POP,
-  SACRIFICE_POP,
-} from '../../core/data/victories'
+import { EVIL_SACRIFICE_GOAL, SACRIFICE_MIN_POP } from '../../core/data/victories'
 import { Bar, Empty, Tag } from '../components/Basics'
 import { CharacterRoster, rosterRowsOf } from '../components/Roster'
 import { Btn, Sheet } from '../components/Controls'
@@ -105,13 +107,14 @@ export function CityScreen({ cityId }: { cityId: string }) {
   const offers = game.offers.filter((offer) => offer.cityId === city.id)
   const canBuild = isOwn && city.queue.length < 2
   const upgrade = cityUpgradeOption(game, city)
+  const sacrifice = sacrificeQuote(game, city)
 
   return (
     <Sheet
       title={city.name}
       subtitle={
         (city.owner ? game.factions[city.owner]?.name : '无主') +
-        ' · 东域 · 灵气 ' +
+        ' · ' + city.region + ' · 灵气 ' +
         (built.some(([key]) => key === 'spirit') ? '浓郁' : '平常')
       }
       onClose={closeModal}
@@ -370,33 +373,38 @@ export function CityScreen({ cityId }: { cityId: string }) {
           </h3>
           <div className="queue-item">
             <div className="row">
-              <span>献祭 {SACRIFICE_POP} 人口</span>
-              <span className="num">血值 +{SACRIFICE_BLOOD}</span>
+              <span>
+                献祭 {fmtInt(sacrifice.popCost)} 人口
+                {sacrifice.altarLevel > 0 ? ' · 祭坛 Lv.' + sacrifice.altarLevel : ' · 未建祭坛'}
+              </span>
+              <span className="num">血值 +{sacrifice.bloodGain}</span>
             </div>
             <Bar thin value={game.ritual.blood / EVIL_SACRIFICE_GOAL} tone="red" />
             <div style={{ fontSize: 10, color: 'var(--muted)', lineHeight: 1.8 }}>
-              每次献祭消耗 {SACRIFICE_POP} 人口、忠诚 −{SACRIFICE_LOYALTY}；献祭后城池至少保留 {SACRIFICE_MIN_POP} 人。
-              血值达到 {fmtInt(EVIL_SACRIFICE_GOAL)} 时立即触发「邪祭天开」。
+              每次献祭：人口 −{fmtInt(sacrifice.popCost)}、忠诚 −{sacrifice.loyaltyCost}，献祭后至少保留 {fmtInt(SACRIFICE_MIN_POP)} 人。
+              全城忠诚额外 −2、声望 −5、天下关系 −4 起；血值越高反噬概率越高（本次 {Math.round(sacrifice.backlashChance * 100)}%）。
+              <br />
+              每回合只能血祭一次；同一座城需冷却 4 回合。需先建造「血祭坛」。
+            </div>
+            <div className="tags" style={{ marginTop: 6 }}>
+              <Tag tone={sacrifice.altarLevel > 0 ? 'gold' : 'red'}>
+                {sacrifice.altarLevel > 0 ? '血祭坛 Lv.' + sacrifice.altarLevel : '需血祭坛'}
+              </Tag>
+              {sacrifice.cityCooldown > 0 ? <Tag tone="red">城池冷却 {sacrifice.cityCooldown} 回合</Tag> : null}
+              {sacrifice.globalUsed ? <Tag tone="red">本回合已血祭</Tag> : null}
             </div>
             <Btn
               size="sm"
               tone="dim"
-              disabled={
-                !isOwn ||
-                game.ritual.blood >= EVIL_SACRIFICE_GOAL ||
-                city.population < SACRIFICE_MIN_POP + SACRIFICE_POP
-              }
-              title={
-                !isOwn
-                  ? '不是你的城池'
-                  : city.population < SACRIFICE_MIN_POP + SACRIFICE_POP
-                    ? '人口不足'
-                    : '以人口献祭，换取邪祭血值'
-              }
+              disabled={!sacrifice.allowed}
+              title={sacrifice.reason ?? '以人口献祭，换取邪祭血值'}
               onClick={() => dispatch({ kind: 'sacrifice', cityId: city.id })}
             >
               设坛血祭
             </Btn>
+            {!sacrifice.allowed ? (
+              <div style={{ marginTop: 6, fontSize: 10, color: 'var(--danger)' }}>{sacrifice.reason}</div>
+            ) : null}
           </div>
         </div>
 

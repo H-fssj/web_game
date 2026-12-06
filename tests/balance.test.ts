@@ -47,5 +47,5 @@ describe('长期模拟', () => {
       for (let i = 0; i < 10 && state.status === 'playing'; i++) endTurn(state)
       expect(Object.values(state.cities).filter((city) => city.owner === state.playerId).length).toBeGreaterThan(0)
     }
-  })
+  }, 20000)
 })

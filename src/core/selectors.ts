@@ -56,7 +56,27 @@ import { charactersInCity } from './state'
 import { hexDistance } from './hex'
 import { findPath } from './pathfinding'
 import { allianceOf, areAllied, diploPair, relationOf } from './diplomacy'
-import { EVIL_SACRIFICE_GOAL, NINE_IMMORTALS_GOAL } from './data/victories'
+import { SECT_CLIQUES } from './data/sects'
+import {
+  ASCENSION_MATERIAL_COUNT,
+  ASCENSION_MATERIAL_TIER,
+  ASCENSION_REPUTATION,
+  ASCENSION_STONE,
+  ASCENSION_TURNS,
+  ASCENSION_TRIBULATION_CHANCE,
+  EVIL_SACRIFICE_GOAL,
+  MANDATE_AVG_LOYALTY,
+  MANDATE_CITY_SHARE,
+  MANDATE_MIN_CITY_LOYALTY,
+  MANDATE_REPUTATION,
+  NINE_IMMORTALS_GOAL,
+  SACRIFICE_BACKLASH_BASE,
+  SACRIFICE_BLOOD,
+  SACRIFICE_LOYALTY,
+  SACRIFICE_MIN_POP,
+  SACRIFICE_POP,
+  SACRIFICE_POP_STEP,
+} from './data/victories'
 
 /* ------------------------------------------------------------------ */
 /* 开局模式                                                            */
@@ -87,6 +107,124 @@ export function factionPowerMultiplier(state: GameState, factionId: FactionId | 
 
 export function factionAggressionMultiplier(state: GameState): number {
   return modeModifiers(state).aiAggression
+}
+
+/* ------------------------------------------------------------------ */
+/* 宗门权斗视图                                                        */
+/* ------------------------------------------------------------------ */
+
+export interface SectCliqueView {
+  key: keyof typeof SECT_CLIQUES
+  name: string
+  glyph: string
+  color: string
+  influence: number
+  members: number
+  power: number
+  agenda: string
+  /** 该派影响力 ≥50 时的全宗加成 */
+  bonus: { powerPct: number; cultPct: number; loyaltyPerYear: number }
+}
+
+export interface SectPoliticsView {
+  authority: number
+  unrest: number
+  coup: { clique: keyof typeof SECT_CLIQUES; name: string; demand: string; deadlineTurn: number } | null
+  cliques: SectCliqueView[]
+  dominant: keyof typeof SECT_CLIQUES | null
+  bonuses: SectBonuses
+}
+
+export function sectPoliticsView(state: GameState, factionId: FactionId): SectPoliticsView {
+  const faction = state.factions[factionId]
+  const politics = faction?.politics
+  const cliques: SectCliqueView[] = []
+  if (politics) {
+    for (const key of Object.keys(SECT_CLIQUES) as Array<keyof typeof SECT_CLIQUES>) {
+      const members = Object.values(state.characters).filter(
+        (character) => character.factionId === factionId && character.clique === key,
+      )
+      const def = SECT_CLIQUES[key]
+      cliques.push({
+        key,
+        name: def.name,
+        glyph: def.glyph,
+        color: def.color,
+        influence: Math.round(politics.cliques[key] * 10) / 10,
+        members: members.length,
+        power: members.reduce((sum, character) => sum + charPower(state, character), 0),
+        agenda: def.agenda,
+        bonus: def.bonus,
+      })
+    }
+    cliques.sort((a, b) => b.influence - a.influence)
+  }
+  const bonuses = sectBonuses(state, factionId)
+  return {
+    authority: politics?.authority ?? 0,
+    unrest: politics?.unrest ?? 0,
+    coup: politics?.coup
+      ? {
+          clique: politics.coup.clique,
+          name: SECT_CLIQUES[politics.coup.clique].name,
+          demand: politics.coup.demand,
+          deadlineTurn: politics.coup.deadlineTurn,
+        }
+      : null,
+    cliques,
+    dominant: bonuses.dominant,
+    bonuses,
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 宗门权斗加成                                                        */
+/* ------------------------------------------------------------------ */
+
+export interface SectBonuses {
+  powerPct: number
+  cultPct: number
+  loyaltyPerYear: number
+  dominant: keyof typeof SECT_CLIQUES | null
+  authority: number
+  unrest: number
+  coup: boolean
+}
+
+/** 当权派系的宗门加成；影响力 ≥50 才生效，避免每回合换派系抖动 */
+export function sectBonuses(state: GameState, factionId: FactionId | null): SectBonuses {
+  const empty: SectBonuses = {
+    powerPct: 0,
+    cultPct: 0,
+    loyaltyPerYear: 0,
+    dominant: null,
+    authority: 0,
+    unrest: 0,
+    coup: false,
+  }
+  if (!factionId) return empty
+  const faction = state.factions[factionId]
+  if (!faction?.politics) return empty
+  const politics = faction.politics
+  let dominant: keyof typeof SECT_CLIQUES | null = null
+  let best = 0
+  for (const key of Object.keys(SECT_CLIQUES) as Array<keyof typeof SECT_CLIQUES>) {
+    if (politics.cliques[key] > best) {
+      best = politics.cliques[key]
+      dominant = key
+    }
+  }
+  const hasDominant = !!dominant && best >= 50
+  const bonus = hasDominant && dominant ? SECT_CLIQUES[dominant].bonus : { powerPct: 0, cultPct: 0, loyaltyPerYear: 0 }
+  return {
+    powerPct: bonus.powerPct,
+    cultPct: bonus.cultPct,
+    loyaltyPerYear: bonus.loyaltyPerYear,
+    dominant: hasDominant ? dominant : null,
+    authority: politics.authority,
+    unrest: politics.unrest,
+    coup: !!politics.coup,
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -293,6 +431,7 @@ export function charPower(state: GameState, character: Character): number {
   const root = ROOTS[character.root]
   const traits = sumTraitEffects(character.traits)
   const bonuses = characterBonuses(state, character)
+  const sect = sectBonuses(state, character.factionId)
   const injury = character.injuredUntilTurn > state.turn ? 0.5 : 1
   return Math.max(
     1,
@@ -300,7 +439,7 @@ export function charPower(state: GameState, character: Character): number {
       realm.basePower *
         STAGE_POWER_MULT[character.stage] *
         (1 + (root.powerPct ?? 0)) *
-        (1 + traits.powerPct + bonuses.powerPct) *
+        (1 + traits.powerPct + bonuses.powerPct + sect.powerPct) *
         injury *
         factionPowerMultiplier(state, character.factionId),
     ),
@@ -330,6 +469,7 @@ export function cultivationPreview(state: GameState, character: Character): Cult
   const traits = sumTraitEffects(character.traits)
   const cityBonus = charCultivationBonus(state, character)
   const bonuses = characterBonuses(state, character)
+  const sect = sectBonuses(state, character.factionId)
   const sources: Array<{ label: string; pct: number }> = [
     { label: '灵根', pct: root.cultPct ?? 0 },
     { label: '悟性', pct: comprehension.cultPct ?? 0 },
@@ -337,7 +477,9 @@ export function cultivationPreview(state: GameState, character: Character): Cult
     { label: '地脉/阵法', pct: cityBonus },
     { label: '法宝/丹药', pct: bonuses.cultPct },
   ]
-  const multiplier = 1 + (root.cultPct ?? 0) + (comprehension.cultPct ?? 0) + traits.cultPct + cityBonus + bonuses.cultPct
+  if (sect.cultPct !== 0) sources.push({ label: '宗门当权', pct: sect.cultPct })
+  const multiplier =
+    1 + (root.cultPct ?? 0) + (comprehension.cultPct ?? 0) + traits.cultPct + cityBonus + bonuses.cultPct + sect.cultPct
   const modeCult = factionCultMultiplier(state, character.factionId)
   const need = stageExpNeed(character.realm, character.stage)
   return {
@@ -653,15 +795,50 @@ export interface VictoryProgress {
     blood: number
     bloodGoal: number
   }
+  /** v0.5：白日飞升 */
+  ascension: {
+    active: boolean
+    started: boolean
+    charId: string | null
+    charName: string
+    remainingTurns: number
+    complete: boolean
+  }
+  /** v0.5：万民归心（德化胜利） */
+  mandate: {
+    owned: number
+    total: number
+    share: number
+    averageLoyalty: number
+    minLoyalty: number
+    reputation: number
+    eligible: boolean
+    goalShare: number
+    goalAverage: number
+    goalMin: number
+    goalReputation: number
+  }
 }
 
 export function victoryProgress(state: GameState): VictoryProgress {
   const all = Object.values(state.cities)
   const totalCities = all.length
-  const owned = all.filter((city) => city.owner === state.playerId).length
+  const ownCities = all.filter((city) => city.owner === state.playerId)
+  const owned = ownCities.length
   const alliance = allianceOf(state, state.playerId)
   const members = alliance ? alliance.members : [state.playerId]
   const allianceCities = all.filter((city) => city.owner && members.includes(city.owner)).length
+  const averageLoyalty =
+    ownCities.length > 0 ? ownCities.reduce((sum, city) => sum + city.loyalty, 0) / ownCities.length : 0
+  const minLoyalty = ownCities.length > 0 ? Math.min(...ownCities.map((city) => city.loyalty)) : 0
+  const share = totalCities > 0 ? owned / totalCities : 0
+  const ascension = state.ritual.ascension
+  const ascensionChar = ascension?.charId ? state.characters[ascension.charId] : null
+  const mandateEligible =
+    share >= MANDATE_CITY_SHARE &&
+    averageLoyalty >= MANDATE_AVG_LOYALTY &&
+    (ownCities.length === 0 || minLoyalty >= MANDATE_MIN_CITY_LOYALTY) &&
+    state.factions[state.playerId].resources.reputation >= MANDATE_REPUTATION
   return {
     conquest: { current: owned, total: totalCities },
     hegemony: {
@@ -676,6 +853,27 @@ export function victoryProgress(state: GameState): VictoryProgress {
       immortalGoal: NINE_IMMORTALS_GOAL,
       blood: state.ritual.blood,
       bloodGoal: EVIL_SACRIFICE_GOAL,
+    },
+    ascension: {
+      active: !!ascension && !!ascension.charId && !!ascensionChar,
+      started: !!ascension && ascension.startedTurn > 0,
+      charId: ascension?.charId ?? null,
+      charName: ascensionChar?.name ?? '—',
+      remainingTurns: ascension?.charId ? Math.max(0, ascension.completeTurn - state.turn) : 0,
+      complete: !!ascension?.charId && state.turn >= ascension.completeTurn && !!ascensionChar,
+    },
+    mandate: {
+      owned,
+      total: totalCities,
+      share,
+      averageLoyalty,
+      minLoyalty,
+      reputation: state.factions[state.playerId].resources.reputation,
+      eligible: mandateEligible,
+      goalShare: MANDATE_CITY_SHARE,
+      goalAverage: MANDATE_AVG_LOYALTY,
+      goalMin: MANDATE_MIN_CITY_LOYALTY,
+      goalReputation: MANDATE_REPUTATION,
     },
   }
 }
@@ -982,6 +1180,167 @@ export function materialRows(state: GameState, factionId: FactionId): MaterialRo
       a.kind.localeCompare(b.kind) ||
       a.name.localeCompare(b.name),
   )
+}
+
+/* ------------------------------------------------------------------ */
+/* 仓库（v0.5：材料 + 成品统一）                                        */
+/* ------------------------------------------------------------------ */
+
+export interface WarehouseItemRow {
+  item: Item
+  recipe: RecipeDef
+  name: string
+  effect: ItemEffect
+  kind: RecipeDef['kind']
+  quality: Item['quality']
+  /** 装备在谁身上；未装备为 null */
+  equippedBy: Character | null
+  craftedTurn: number
+}
+
+export function warehouseItemRows(state: GameState, factionId: FactionId): WarehouseItemRow[] {
+  const equippedBy = new Map<string, Character>()
+  for (const character of Object.values(state.characters)) {
+    if (character.factionId !== factionId) continue
+    for (const slot of EQUIP_SLOTS) {
+      const id = character.equipment[slot]
+      if (id) equippedBy.set(id, character)
+    }
+  }
+  const rows: WarehouseItemRow[] = []
+  for (const item of Object.values(state.items)) {
+    if (item.factionId !== factionId) continue
+    const recipe = itemRecipe(item)
+    if (!recipe) continue
+    rows.push({
+      item,
+      recipe,
+      name: itemDisplayName(item),
+      effect: itemEffectOf(item),
+      kind: recipe.kind,
+      quality: item.quality,
+      equippedBy: equippedBy.get(item.id) ?? null,
+      craftedTurn: item.craftedTurn,
+    })
+  }
+  return rows.sort(
+    (a, b) =>
+      a.kind.localeCompare(b.kind) ||
+      b.quality - a.quality ||
+      a.recipe.tier - b.recipe.tier ||
+      a.name.localeCompare(b.name),
+  )
+}
+
+export function warehouseItemCounts(state: GameState, factionId: FactionId): Record<string, number> {
+  const counts: Record<string, number> = {}
+  for (const item of Object.values(state.items)) {
+    if (item.factionId !== factionId) continue
+    const recipe = itemRecipe(item)
+    if (!recipe) continue
+    counts[recipe.kind] = (counts[recipe.kind] ?? 0) + 1
+  }
+  return counts
+}
+
+export function inventoryTotal(state: GameState, factionId: FactionId): number {
+  return Object.values(state.items).filter((item) => item.factionId === factionId).length
+}
+
+/* ------------------------------------------------------------------ */
+/* 邪祭与飞升（v0.5 重做 / 新增）                                       */
+/* ------------------------------------------------------------------ */
+
+export interface SacrificeQuote {
+  allowed: boolean
+  reason: string | null
+  bloodGain: number
+  popCost: number
+  loyaltyCost: number
+  backlashChance: number
+  altarLevel: number
+  cityCooldown: number
+  globalUsed: boolean
+}
+
+/** 血祭报价：面板展示与 sim 结算共用同一套公式 */
+export function sacrificeQuote(state: GameState, city: City, factionId: FactionId = state.playerId): SacrificeQuote {
+  const altarLevel = city.buildings.altar ?? 0
+  const blood = state.ritual.blood
+  const bloodGain = SACRIFICE_BLOOD + Math.max(0, altarLevel - 1) * 100
+  const popCost = SACRIFICE_POP + Math.floor(blood / SACRIFICE_BLOOD) * SACRIFICE_POP_STEP
+  const loyaltyCost = SACRIFICE_LOYALTY + Math.floor(blood / 3000)
+  const backlashChance = Math.min(
+    0.65,
+    SACRIFICE_BACKLASH_BASE + blood / 30000 + (100 - city.loyalty) / 800,
+  )
+  const cityCooldown = Math.max(0, city.ritualCooldownUntilTurn - state.turn)
+  const globalUsed = state.ritual.lastSacrificeTurn === state.turn
+  let reason: string | null = null
+  if (city.owner !== factionId) reason = '不是你的城池'
+  else if (blood >= EVIL_SACRIFICE_GOAL) reason = '血值已满，等待回合结算'
+  else if (altarLevel <= 0) reason = '需先建造血祭坛'
+  else if (globalUsed) reason = '本回合已血祭，每回合只能一次'
+  else if (cityCooldown > 0) reason = '此城血祭冷却中（还需 ' + cityCooldown + ' 回合）'
+  else if (city.population < SACRIFICE_MIN_POP + popCost) {
+    reason = '人口不足（献祭后至少保留 ' + SACRIFICE_MIN_POP + ' 人）'
+  }
+  return {
+    allowed: !reason,
+    reason,
+    bloodGain,
+    popCost,
+    loyaltyCost,
+    backlashChance,
+    altarLevel,
+    cityCooldown,
+    globalUsed,
+  }
+}
+
+export interface AscensionPreview {
+  blocked: string | null
+  active: boolean
+  complete: boolean
+  stoneCost: number
+  materialTier: number
+  materialCount: number
+  materialHave: number
+  reputation: number
+  turns: number
+  tribulationChance: number
+}
+
+export function ascensionPreview(state: GameState, character: Character): AscensionPreview {
+  const faction = character.factionId ? state.factions[character.factionId] : null
+  const materialTier = ASCENSION_MATERIAL_TIER
+  const materialCount = ASCENSION_MATERIAL_COUNT
+  const materialHave = faction ? tierTotals(faction.resources.materials)[materialTier] ?? 0 : 0
+  const active = state.ritual.ascension.charId === character.id
+  const complete = active && state.turn >= state.ritual.ascension.completeTurn
+  let blocked: string | null = null
+  if (character.realm < 9 || character.stage < 2) blocked = '需渡劫圆满'
+  else if (character.location.kind !== 'city') blocked = '行军途中不可飞升'
+  else if (character.exp < stageExpNeed(9, 2)) blocked = '修为尚未圆满'
+  else if (state.ritual.ascension.charId) blocked = '已有同门正在飞升'
+  else if (!faction) blocked = '没有宗门'
+  else if (faction.resources.stone < ASCENSION_STONE) blocked = '灵石不足（需 ' + ASCENSION_STONE + '）'
+  else if (materialHave < materialCount) blocked = '5 阶材料不足（需 ' + materialCount + ' 份）'
+  else if (faction.resources.reputation < ASCENSION_REPUTATION) {
+    blocked = '声望不足（需 ' + ASCENSION_REPUTATION + '）'
+  }
+  return {
+    blocked,
+    active,
+    complete,
+    stoneCost: ASCENSION_STONE,
+    materialTier,
+    materialCount,
+    materialHave,
+    reputation: faction?.resources.reputation ?? 0,
+    turns: ASCENSION_TURNS,
+    tribulationChance: ASCENSION_TRIBULATION_CHANCE,
+  }
 }
 
 /* ------------------------------------------------------------------ */

@@ -12,6 +12,7 @@ import {
   factionColor,
   factionName,
   factionStance,
+  inventoryTotal,
   nearestOwnCity,
   relationLabel,
   stanceName,
@@ -29,6 +30,7 @@ import { travelTurns } from '../../core/sim/movement'
 import { realmLabel } from '../../core/data/realms'
 import { COMPREHENSIONS, ROOTS, TRAITS } from '../../core/data/attributes'
 import { BUILDINGS } from '../../core/data/buildings'
+import { SECT_CLIQUES } from '../../core/data/sects'
 import { CITY_LEVELS } from '../../core/data/cityLevels'
 import { SCOUT_COST } from '../../core/data/victories'
 import { cityIntelLevel, hasCityDetailIntel, hasCityGarrisonIntel, hasCityLiveIntel, intelAge } from '../../core/fog'
@@ -373,6 +375,10 @@ function CharTab({ game, character }: { game: GameState; character: Character })
             <div className="k">忠诚</div>
             <div className="v">{Math.round(character.loyalty)}</div>
           </div>
+          <div className="a">
+            <div className="k">派系</div>
+            <div className="v gold">{character.clique ? SECT_CLIQUES[character.clique].name : '无'}</div>
+          </div>
         </div>
         <div className="tags" style={{ marginTop: 10 }}>
           {character.traits.length === 0 ? <Tag tone="dim">无特殊词条</Tag> : null}
@@ -432,9 +438,10 @@ function FactionTab({ game }: { game: GameState }) {
         ))}
       </Section>
 
-      <Section title="府库">
+      <Section title="仓库">
         <KV k="灵石" v={fmtInt(game.factions[game.playerId].resources.stone)} />
         <KV k="粮食" v={fmtInt(game.factions[game.playerId].resources.food)} />
+        <KV k="成品" v={inventoryTotal(game, game.playerId) + ' 件'} />
         <KV k="声望" v={fmtInt(game.factions[game.playerId].resources.reputation)} />
         <KV k="战报" v={game.stats.battles + ' 战 · 取城 ' + game.stats.citiesTaken} />
         <KV k="破境" v={game.stats.breakthroughs + ' 次 · 失败 ' + game.stats.breakthroughsFailed} />

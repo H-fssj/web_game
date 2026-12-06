@@ -5,7 +5,11 @@ import { advanceConstruction } from './build'
 import { advanceCityUpgrades } from './cityUpgrade'
 import { settleEconomy } from './economy'
 import { advanceCultivation, autoBreakthrough, tickBuffs } from './cultivation'
-import { resolveArrivals } from './combat'
+import { resolveArrivals, resolveInterceptions } from './combat'
+import { advanceLegionsMovement } from './movement'
+import { advanceAscension } from './ritual'
+import { runSectPoliticsTurn } from './politics'
+import { updateAiIntel } from './aiIntel'
 import { runAiFaction } from './ai'
 import { rollRandomEvent, triggerBeastTide } from './events'
 import { runDiplomacyTurn } from './diplomacy'
@@ -54,8 +58,8 @@ export function checkVictory(state: GameState): string | null {
 
   if (owned === all.length) {
     state.status = 'won'
-    state.ending = '一统六域 · 霸业达成'
-    addLog(state, '青岚大陆尽归青玄宗，六域一统。', 'good')
+    state.ending = '一统八域 · 霸业达成'
+    addLog(state, '青岚大陆尽归青玄宗，八域一统。', 'good')
     return state.ending
   }
 
@@ -68,8 +72,8 @@ export function checkVictory(state: GameState): string | null {
   ) {
     const alliance = allianceOf(state, state.playerId)
     state.status = 'won'
-    state.ending = '盟主共主 · ' + (alliance?.name ?? '盟约') + '定鼎六域'
-    addLog(state, '「' + (alliance?.name ?? '盟约') + '」尽取六域，青玄宗以盟主之位共主天下。', 'good')
+    state.ending = '盟主共主 · ' + (alliance?.name ?? '盟约') + '定鼎八域'
+    addLog(state, '「' + (alliance?.name ?? '盟约') + '」尽取八域，青玄宗以盟主之位共主天下。', 'good')
     return state.ending
   }
 
@@ -84,8 +88,23 @@ export function checkVictory(state: GameState): string | null {
   if (state.ritual.blood >= EVIL_SACRIFICE_GOAL) {
     state.ritual.evilSacrificeTurn = state.turn
     state.status = 'won'
-    state.ending = '邪祭天开 · 血染六域'
-    addLog(state, '九千血值为引，邪祭之门洞开；青玄宗以血为盟，坐上六域白骨王座。', 'good')
+    state.ending = '邪祭天开 · 血染八域'
+    addLog(state, '九千血值为引，邪祭之门洞开；青玄宗以血为盟，坐上八域白骨王座。', 'good')
+    return state.ending
+  }
+
+  if (progress.ascension.complete) {
+    state.stats.ascensions += 1
+    state.status = 'won'
+    state.ending = '白日飞升 · 天门洞开'
+    addLog(state, progress.ascension.charName + ' 于天枢峰顶破关飞升，青玄宗一门仙踪，自此不再受六域兵戈所困。', 'good')
+    return state.ending
+  }
+
+  if (progress.mandate.eligible) {
+    state.status = 'won'
+    state.ending = '万民归心 · 德化八域'
+    addLog(state, '青玄宗治下仓廪实、刑罚清，八域百姓自愿归心，无需一兵一卒而定天下。', 'good')
     return state.ending
   }
 
@@ -98,7 +117,7 @@ export function checkVictory(state: GameState): string | null {
   if (state.turn > state.maxTurns) {
     state.status = 'lost'
     state.ending = state.maxTurns + ' 年期满 · 天下未定'
-    addLog(state, state.maxTurns + ' 年期满，六域仍未一统。', 'bad')
+    addLog(state, state.maxTurns + ' 年期满，八域仍未一统。', 'bad')
     return state.ending
   }
   return null
@@ -110,7 +129,11 @@ export function endTurn(state: GameState): TurnReport {
 
   state.turn += 1
 
+  // v0.5：逐格行军 → 抵达 → 野战拦截
+  messages.push(...advanceLegionsMovement(state).messages)
   messages.push(...resolveArrivals(state))
+  messages.push(...resolveInterceptions(state))
+
   messages.push(...advanceCityUpgrades(state))
   messages.push(...advanceConstruction(state))
   settleEconomy(state)
@@ -119,11 +142,18 @@ export function endTurn(state: GameState): TurnReport {
   tickBuffs(state)
 
   messages.push(...runDiplomacyTurn(state))
+  // 权斗在 AI 行动前结算，AI 的出兵决策会受内政结果影响
+  messages.push(...runSectPoliticsTurn(state))
+
+  // AI 只能看见 / 记得自己视野内的城池，再据此决策
+  updateAiIntel(state)
 
   for (const faction of Object.values(state.factions)) {
     if (!faction.alive || !faction.ai) continue
     runAiFaction(state, faction.id)
   }
+
+  messages.push(...advanceAscension(state))
 
   const eventTitle = rollRandomEvent(state)
   if (eventTitle) messages.push('事件：' + eventTitle)

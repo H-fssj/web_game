@@ -19,6 +19,7 @@ import type {
   GameState,
   RealmTier,
   RootKey,
+  SectCliqueKey,
   Stage,
   TraitKey,
 } from './types'
@@ -33,9 +34,28 @@ import { DEFAULT_MODE, computeModeModifiers, modeName, normalizeMode } from './d
 import { pickWeighted, randInt } from './rng'
 import { hexKey } from './hex'
 import { revealFogForFaction, visibleHexKeys } from './fog'
+import { cliqueForCharacter, initialSectPolitics, stableRoll } from './data/sects'
 
-export const SCHEMA_VERSION = 4
+export const SCHEMA_VERSION = 5
 export const MAX_TURNS = 180
+
+/**
+ * 待入门弟子的修为分布：练气初期 → 筑基圆满，越高的档位概率越低。
+ * 权重合计 100；改这里就等于改「天才弟子」出现率。
+ */
+export const RECRUIT_STAGE_WEIGHTS: Array<{ realm: RealmTier; stage: Stage; weight: number }> = [
+  { realm: 1, stage: 0, weight: 34 },
+  { realm: 1, stage: 1, weight: 26 },
+  { realm: 1, stage: 2, weight: 19 },
+  { realm: 2, stage: 0, weight: 12 },
+  { realm: 2, stage: 1, weight: 6 },
+  { realm: 2, stage: 2, weight: 3 },
+]
+
+/** 候选的招揽价：修为越高越贵，但仍是远低于直接培养的性价比 */
+export function recruitCost(realm: RealmTier, stage: Stage): number {
+  return 200 + (realm - 1) * 600 + stage * 150
+}
 
 /** 年号：天元 N 年 */
 export function yearOf(state: GameState): number {
@@ -59,6 +79,7 @@ export interface CreateCharacterOptions {
   name?: string
   age?: number
   loyalty?: number
+  clique?: SectCliqueKey | null
 }
 
 function pickRoot(state: GameState): RootKey {
@@ -97,6 +118,10 @@ function pickTraits(state: GameState): TraitKey[] {
 export function createCharacter(state: GameState, opts: CreateCharacterOptions): Character {
   const realm: RealmTier = opts.realm ?? 1
   const stage: Stage = opts.stage ?? 0
+  const root = opts.root ?? pickRoot(state)
+  const comprehension = opts.comprehension ?? pickComprehension(state)
+  const traits = opts.traits ?? pickTraits(state)
+  const clique = opts.clique !== undefined ? opts.clique : cliqueForCharacter(traits, root, randInt(state, 0, 99))
   const character: Character = {
     id: makeId(state, 'c'),
     name: opts.name ?? randomName(state),
@@ -107,9 +132,10 @@ export function createCharacter(state: GameState, opts: CreateCharacterOptions):
     exp: 0,
     age: opts.age ?? 16 + randInt(state, 0, 12),
     loyalty: opts.loyalty ?? 55 + randInt(state, 0, 25),
-    root: opts.root ?? pickRoot(state),
-    comprehension: opts.comprehension ?? pickComprehension(state),
-    traits: opts.traits ?? pickTraits(state),
+    root,
+    comprehension,
+    traits,
+    clique,
     injuredUntilTurn: 0,
     equipment: {},
     bonus: { powerPct: 0, cultPct: 0, breakBonus: 0, lifespan: 0 },
@@ -121,6 +147,37 @@ export function createCharacter(state: GameState, opts: CreateCharacterOptions):
   }
   state.characters[character.id] = character
   return character
+}
+
+/** 按 v0.5 的权重抽一名待入门弟子的境界；高境界出现率严格递减 */
+export function rollRecruitStage(state: GameState): { realm: RealmTier; stage: Stage } {
+  const picked = pickWeighted(
+    state,
+    RECRUIT_STAGE_WEIGHTS.map((entry) => ({ item: entry, weight: entry.weight })),
+  )
+  return { realm: picked.realm, stage: picked.stage }
+}
+
+/** 生成一名待入门弟子（候选 / AI 直接招募都走这里），保证修为分布一致 */
+export function createRecruitCharacter(
+  state: GameState,
+  cityId: CityId,
+  factionId: FactionId | null,
+): Character {
+  const picked = rollRecruitStage(state)
+  const age = 16 + (picked.realm - 1) * 16 + picked.stage * 5 + randInt(state, 0, 8)
+  const loyalty = Math.max(
+    35,
+    62 - (picked.realm - 1) * 8 - picked.stage * 3 + randInt(state, 0, 18),
+  )
+  return createCharacter(state, {
+    cityId,
+    factionId,
+    realm: picked.realm,
+    stage: picked.stage,
+    age,
+    loyalty,
+  })
 }
 
 function createDiplomacy(): Record<string, DiploPair> {
@@ -177,7 +234,15 @@ export function createInitialState(seedInput: number, modeInput?: GameMode): Gam
     items: {},
     fog: {},
     intel: {},
-    ritual: { seals: [], blood: 0, nineImmortalsTurn: null, evilSacrificeTurn: null },
+    ritual: {
+      seals: [],
+      blood: 0,
+      nineImmortalsTurn: null,
+      evilSacrificeTurn: null,
+      ascension: { charId: null, startedTurn: 0, completeTurn: 0, tribulations: 0 },
+      lastSacrificeTurn: 0,
+    },
+    aiIntel: {},
     diplomacy: createDiplomacy(),
     alliances: {},
     diplomacyOffers: [],
@@ -204,6 +269,10 @@ export function createInitialState(seedInput: number, modeInput?: GameMode): Gam
       assassinations: 0,
       duelsWon: 0,
       sacrifices: 0,
+      coupsSurvived: 0,
+      purges: 0,
+      sacrificeBacklashes: 0,
+      ascensions: 0,
     },
   }
 
@@ -231,6 +300,7 @@ export function createInitialState(seedInput: number, modeInput?: GameMode): Gam
       foundedYear: seedFaction.foundedYear,
       motto: seedFaction.motto,
       bio: seedFaction.bio,
+      politics: initialSectPolitics(seedFaction.isPlayer),
     }
     state.factions[faction.id] = faction
   }
@@ -257,6 +327,7 @@ export function createInitialState(seedInput: number, modeInput?: GameMode): Gam
       isCapital: seedCity.isCapital ?? false,
       foundedYear: -200,
       region: regionAtHex(seedCity.hex).name,
+      ritualCooldownUntilTurn: 0,
     }
     state.cities[city.id] = city
   }
@@ -294,6 +365,7 @@ export function createInitialState(seedInput: number, modeInput?: GameMode): Gam
       root: seedChar.root,
       comprehension: seedChar.comprehension,
       traits: [...seedChar.traits],
+      clique: cliqueForCharacter(seedChar.traits, seedChar.root, stableRoll(seedChar.id)),
       injuredUntilTurn: 0,
       equipment: {},
       bonus: { powerPct: 0, cultPct: 0, breakBonus: 0, lifespan: 0 },
@@ -306,14 +378,14 @@ export function createInitialState(seedInput: number, modeInput?: GameMode): Gam
     state.characters[character.id] = character
   }
 
-  // 开局给两个候选弟子，第一屏就能体验招揽
+  // 开局给两个候选弟子，第一屏就能体验招揽；修为按 v0.5 权重随机
   for (const cityId of ['linjiang', 'tianshu']) {
-    const candidate = createCharacter(state, { cityId, factionId: null })
+    const candidate = createRecruitCharacter(state, cityId, null)
     state.offers.push({
       id: makeId(state, 'offer'),
       cityId,
       characterId: candidate.id,
-      cost: 200,
+      cost: recruitCost(candidate.realm, candidate.stage),
     })
   }
 
@@ -341,6 +413,16 @@ export function createInitialState(seedInput: number, modeInput?: GameMode): Gam
     luoyun: { mayor: 'c_yeqingzhou' },
     wushen: { mayor: 'c_yueji' },
     guxi: { mayor: 'c_gutong' },
+    taiqing: { mayor: 'c_xuanji' },
+    zixiao: { mayor: 'c_yunhe' },
+    xingshu: { mayor: 'c_suanzhong' },
+    guanlan: { mayor: 'c_guanlan' },
+    chishui: { mayor: 'c_xuehezi' },
+    xuehe: { mayor: 'c_chishui' },
+    jinwu: { mayor: 'c_jinwu' },
+    haishi: { mayor: 'c_haishi' },
+    wanghaizhen: { mayor: 'c_wanghai' },
+    duanrenya: { mayor: 'c_duanren' },
   }
   for (const [cityId, roles] of Object.entries(officialsByCity)) {
     const city = state.cities[cityId]
@@ -386,6 +468,8 @@ export function createInitialState(seedInput: number, modeInput?: GameMode): Gam
     { text: '天元元年 · 春。青玄宗山门大开，三峰弟子列于天枢峰下。', kind: 'info' },
     { text: '赤霄阁在落霞城秘密传教，落霞城忠诚持续下降；两宗已在东域商路交火。', kind: 'war' },
     { text: '北荒玄天剑宗遣使入山；西漠药王谷、南疆巫族、散修盟皆在观望。', kind: 'info' },
+    { text: '东海太虚道宫与天机阁争夺航路，南荒血河宗与金乌商盟沿赤水对峙；八域十二方，无人肯先动。', kind: 'info' },
+    { text: '剑堂、丹堂、律堂三派长老在议事后各怀心事——宗门之内，也是一场战争。', kind: 'info' },
     { text: '掌门凌沧溟闭关前留下一句话：东域要变天了。', kind: 'info' },
     { text: '本局模式：' + modeName(mode) + '。', kind: 'info' },
   ]

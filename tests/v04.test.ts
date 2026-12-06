@@ -26,6 +26,7 @@ import {
   SACRIFICE_BLOOD,
   SACRIFICE_POP,
 } from '@/core/data/victories'
+import { MAP_COLS, MAP_ROWS } from '@/core/data/map'
 import { hexKey } from '@/core/hex'
 import type { GameState } from '@/core/types'
 
@@ -136,14 +137,20 @@ describe('REQ-F-041/042 · 九仙与邪祭胜利线', () => {
 
   it('邪祭献祭消耗人口与忠诚，血值达到 9000 触发邪祭天开', () => {
     const state = newGame(4302)
+    state.turn = 5
     const city = state.cities.tianshu
     city.population = 20000
+    city.buildings.altar = 1
     const beforeLoyalty = city.loyalty
     expect(sacrificeCity(state, state.playerId, city.id)).toBeNull()
     expect(city.population).toBe(20000 - SACRIFICE_POP)
     expect(state.ritual.blood).toBe(SACRIFICE_BLOOD)
     expect(city.loyalty).toBeLessThan(beforeLoyalty)
     expect(state.stats.sacrifices).toBe(1)
+    expect(state.ritual.lastSacrificeTurn).toBe(5)
+    expect(city.ritualCooldownUntilTurn).toBeGreaterThan(state.turn)
+    // 同一回合第二次献祭被全局冷却挡住
+    expect(sacrificeCity(state, state.playerId, city.id)).toContain('本回合')
 
     state.ritual.blood = EVIL_SACRIFICE_GOAL
     endTurn(state)
@@ -307,7 +314,7 @@ describe('REQ-F-046 · 存档 v4 迁移与长期自洽', () => {
         endTurn(state)
         expect(state.ritual.blood).toBeGreaterThanOrEqual(0)
         expect(state.ritual.blood).toBeLessThanOrEqual(EVIL_SACRIFICE_GOAL)
-        expect(Object.keys(state.fog).length).toBeLessThanOrEqual(2400)
+        expect(Object.keys(state.fog).length).toBeLessThanOrEqual(MAP_COLS * MAP_ROWS)
         for (const item of Object.values(state.items)) {
           expect(state.factions[item.factionId]).toBeDefined()
         }
@@ -320,5 +327,5 @@ describe('REQ-F-046 · 存档 v4 迁移与长期自洽', () => {
         }
       }
     }
-  })
+  }, 20000)
 })

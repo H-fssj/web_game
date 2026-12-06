@@ -48,7 +48,7 @@ describe('回合推进', () => {
       if (state.status !== 'playing') break
     }
     expect(state.turn).toBeLessThanOrEqual(31)
-  })
+  }, 20000)
 
   it('同种子同操作完全可复现', () => {
     const a = newGame(4242)

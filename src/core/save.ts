@@ -25,6 +25,7 @@ import { CHARACTER_SEEDS } from './data/characters'
 import { FACTION_SEEDS, INITIAL_WARS, buildInitialRelations, relationKey } from './data/factions'
 import { MATERIALS, MATERIAL_KINDS, materialIdsOf } from './data/materials'
 import { DEFAULT_MODE, computeModeModifiers, normalizeMode } from './data/modes'
+import { cliqueForCharacter, initialSectPolitics, stableRoll } from './data/sects'
 import { findPath } from './pathfinding'
 import { hexKey } from './hex'
 import { revealFogForFaction, visibleHexKeys } from './fog'
@@ -124,6 +125,74 @@ const MIGRATIONS: Record<number, (state: AnyState) => AnyState> = {
     for (const legion of Object.values(asRecord(next.legions))) {
       legion.path = []
       legion.moveCost = 0
+    }
+    return next
+  },
+
+  /** v4 → v5：宗门权斗、飞升、AI 情报、逐格行军、势力/地图扩展 */
+  4: (state) => {
+    const next: AnyState = { ...state }
+    const ritual = next.ritual && typeof next.ritual === 'object' ? (next.ritual as AnyState) : {}
+    next.ritual = {
+      seals: Array.isArray(ritual.seals) ? ritual.seals : [],
+      blood: Number(ritual.blood) || 0,
+      nineImmortalsTurn: typeof ritual.nineImmortalsTurn === 'number' ? ritual.nineImmortalsTurn : null,
+      evilSacrificeTurn: typeof ritual.evilSacrificeTurn === 'number' ? ritual.evilSacrificeTurn : null,
+      ascension: { charId: null, startedTurn: 0, completeTurn: 0, tribulations: 0 },
+      lastSacrificeTurn: 0,
+    }
+    next.aiIntel = {}
+    const stats = next.stats && typeof next.stats === 'object' ? (next.stats as AnyState) : {}
+    next.stats = {
+      battles: 0,
+      citiesTaken: 0,
+      citiesLost: 0,
+      charsLost: 0,
+      breakthroughs: 0,
+      breakthroughsFailed: 0,
+      dungeonsCleared: 0,
+      itemsCrafted: 0,
+      alliancesFormed: 0,
+      electionsWon: 0,
+      peaceMade: 0,
+      materialsGathered: 0,
+      assassinations: 0,
+      duelsWon: 0,
+      sacrifices: 0,
+      ...stats,
+      coupsSurvived: Number(stats.coupsSurvived) || 0,
+      purges: Number(stats.purges) || 0,
+      sacrificeBacklashes: Number(stats.sacrificeBacklashes) || 0,
+      ascensions: Number(stats.ascensions) || 0,
+    }
+    for (const faction of Object.values(asRecord(next.factions))) {
+      const isPlayer = !!faction.isPlayer
+      faction.politics = initialSectPolitics(isPlayer)
+    }
+    for (const character of Object.values(asRecord(next.characters))) {
+      const traits = Array.isArray(character.traits) ? (character.traits as string[]) : []
+      const root = (typeof character.root === 'string' ? character.root : 'mixed') as
+        | 'mixed'
+        | 'low'
+        | 'mid'
+        | 'high'
+        | 'earth'
+        | 'heaven'
+        | 'void'
+      const id = typeof character.id === 'string' ? character.id : 'unknown'
+      character.clique = cliqueForCharacter(
+        traits as Parameters<typeof cliqueForCharacter>[0],
+        root as Parameters<typeof cliqueForCharacter>[1],
+        stableRoll(id),
+      )
+    }
+    for (const legion of Object.values(asRecord(next.legions))) {
+      legion.pathIndex = 0
+      legion.stance = 'march'
+      legion.interceptTargetId = null
+    }
+    for (const city of Object.values(asRecord(next.cities))) {
+      city.ritualCooldownUntilTurn = 0
     }
     return next
   },
@@ -291,7 +360,14 @@ export function repairState(state: GameState): string[] {
   if (!state.fog || typeof state.fog !== 'object') state.fog = {}
   if (!state.intel || typeof state.intel !== 'object') state.intel = {}
   if (!state.ritual || typeof state.ritual !== 'object') {
-    state.ritual = { seals: [], blood: 0, nineImmortalsTurn: null, evilSacrificeTurn: null }
+    state.ritual = {
+      seals: [],
+      blood: 0,
+      nineImmortalsTurn: null,
+      evilSacrificeTurn: null,
+      ascension: { charId: null, startedTurn: 0, completeTurn: 0, tribulations: 0 },
+      lastSacrificeTurn: 0,
+    }
   } else {
     if (!Array.isArray(state.ritual.seals)) state.ritual.seals = []
     state.ritual.blood = clamp(Number(state.ritual.blood) || 0, 0, EVIL_SACRIFICE_GOAL)
@@ -299,7 +375,20 @@ export function repairState(state: GameState): string[] {
       typeof state.ritual.nineImmortalsTurn === 'number' ? state.ritual.nineImmortalsTurn : null
     state.ritual.evilSacrificeTurn =
       typeof state.ritual.evilSacrificeTurn === 'number' ? state.ritual.evilSacrificeTurn : null
+    const ascension = state.ritual.ascension
+    if (!ascension || typeof ascension !== 'object') {
+      state.ritual.ascension = { charId: null, startedTurn: 0, completeTurn: 0, tribulations: 0 }
+    } else {
+      state.ritual.ascension = {
+        charId: typeof ascension.charId === 'string' ? ascension.charId : null,
+        startedTurn: Math.max(0, Number(ascension.startedTurn) || 0),
+        completeTurn: Math.max(0, Number(ascension.completeTurn) || 0),
+        tribulations: Math.max(0, Number(ascension.tribulations) || 0),
+      }
+    }
+    state.ritual.lastSacrificeTurn = Math.max(0, Number(state.ritual.lastSacrificeTurn) || 0)
   }
+  if (!state.aiIntel || typeof state.aiIntel !== 'object') state.aiIntel = {}
 
   warnings.push(...ensureFactionContent(state))
   warnings.push(...ensureCityContent(state))
@@ -343,6 +432,7 @@ export function repairState(state: GameState): string[] {
     if (!city.upgrade || !city.owner) city.upgrade = null
     city.population = Math.max(100, Number(city.population) || 100)
     city.loyalty = clamp(Number(city.loyalty) || 0, 0, 100)
+    city.ritualCooldownUntilTurn = Math.max(0, Number(city.ritualCooldownUntilTurn) || 0)
   }
 
   warnings.push(...ensureCharacterContent(state))
@@ -379,9 +469,13 @@ export function repairState(state: GameState): string[] {
       const path = from && to ? findPath(from.hex, to.hex) : null
       legion.path = path && path.reachable ? path.path : from && to ? [from.hex, to.hex] : []
       legion.moveCost = path?.cost ?? 0
+      legion.pathIndex = 0
       if (!Number.isFinite(legion.arriveTurn)) legion.arriveTurn = state.turn + 1
       if (!Number.isFinite(legion.departTurn)) legion.departTurn = state.turn
     }
+    legion.pathIndex = Math.max(0, Math.min(Math.max(0, legion.path.length - 1), Math.floor(Number(legion.pathIndex) || 0)))
+    if (legion.stance !== 'intercept') legion.stance = 'march'
+    if (legion.interceptTargetId && !state.legions[legion.interceptTargetId]) legion.interceptTargetId = null
   }
 
   // v0.4：补齐迷雾与首份情报；正常新档不会新增任何格，旧档则从城池视野重新点亮
@@ -405,11 +499,17 @@ export function repairState(state: GameState): string[] {
     faction.inventory = Array.isArray(faction.inventory) ? faction.inventory : []
     if (!faction.disposition) faction.disposition = faction.isPlayer ? 'friendly' : 'neutral'
     if (typeof faction.bio !== 'string') faction.bio = ''
+    if (!faction.politics || typeof faction.politics !== 'object') {
+      faction.politics = initialSectPolitics(faction.isPlayer)
+    }
   }
 
   warnings.push(...repairDungeons(state))
   warnings.push(...repairSites(state))
   warnings.push(...repairRitual(state))
+  warnings.push(...repairPolitics(state))
+  warnings.push(...repairAiIntel(state))
+  warnings.push(...repairAscension(state))
   warnings.push(...repairDiplomacy(state))
   warnings.push(...repairAlliances(state))
   warnings.push(...repairItems(state))
@@ -435,6 +535,10 @@ export function repairState(state: GameState): string[] {
       assassinations: 0,
       duelsWon: 0,
       sacrifices: 0,
+      coupsSurvived: 0,
+      purges: 0,
+      sacrificeBacklashes: 0,
+      ascensions: 0,
     }
   } else {
     state.stats.dungeonsCleared = state.stats.dungeonsCleared ?? 0
@@ -446,6 +550,10 @@ export function repairState(state: GameState): string[] {
     state.stats.assassinations = state.stats.assassinations ?? 0
     state.stats.duelsWon = state.stats.duelsWon ?? 0
     state.stats.sacrifices = state.stats.sacrifices ?? 0
+    state.stats.coupsSurvived = state.stats.coupsSurvived ?? 0
+    state.stats.purges = state.stats.purges ?? 0
+    state.stats.sacrificeBacklashes = state.stats.sacrificeBacklashes ?? 0
+    state.stats.ascensions = state.stats.ascensions ?? 0
   }
   if (typeof state.autoBreakthrough !== 'boolean') state.autoBreakthrough = true
   if (!computeModeModifiers(state.mode).autoBreakthroughAllowed) state.autoBreakthrough = false
@@ -480,6 +588,7 @@ function ensureFactionContent(state: GameState): string[] {
       foundedYear: seed.foundedYear,
       motto: seed.motto,
       bio: seed.bio,
+      politics: initialSectPolitics(seed.isPlayer),
     }
     state.factions[faction.id] = faction
     warnings.push('新增势力「' + seed.name + '」已加入天下')
@@ -519,6 +628,7 @@ function ensureCityContent(state: GameState): string[] {
       isCapital: seed.isCapital ?? false,
       foundedYear: -200,
       region: regionAtHex(seed.hex).name,
+      ritualCooldownUntilTurn: 0,
     }
     state.cities[city.id] = city
     warnings.push('新增城池「' + seed.name + '」已加入地图')
@@ -545,6 +655,7 @@ function ensureCharacterContent(state: GameState): string[] {
       root: seed.root,
       comprehension: seed.comprehension,
       traits: [...seed.traits],
+      clique: cliqueForCharacter(seed.traits, seed.root, stableRoll(seed.id)),
       injuredUntilTurn: 0,
       equipment: {},
       bonus: { powerPct: 0, cultPct: 0, breakBonus: 0, lifespan: 0 },
@@ -597,6 +708,79 @@ function repairSites(state: GameState): string[] {
     site.tier = seed.tier
     site.kind = seed.kind
     site.name = seed.name
+  }
+  return warnings
+}
+
+function repairPolitics(state: GameState): string[] {
+  const warnings: string[] = []
+  for (const faction of Object.values(state.factions)) {
+    if (!faction.politics || typeof faction.politics !== 'object') {
+      faction.politics = initialSectPolitics(faction.isPlayer)
+      continue
+    }
+    const politics = faction.politics
+    politics.authority = clamp(Number(politics.authority) || 0, 0, 100)
+    politics.unrest = clamp(Number(politics.unrest) || 0, 0, 100)
+    if (!politics.cliques || typeof politics.cliques !== 'object') {
+      politics.cliques = { sword: 34, alchemy: 33, law: 33 }
+    }
+    for (const key of ['sword', 'alchemy', 'law'] as const) {
+      politics.cliques[key] = clamp(Number(politics.cliques[key]) || 0, 0, 100)
+    }
+    politics.purges = Math.max(0, Number(politics.purges) || 0)
+    politics.appeasements = Math.max(0, Number(politics.appeasements) || 0)
+    politics.lastTurn = Math.max(0, Number(politics.lastTurn) || 0)
+    politics.lastCoupTurn = Math.max(0, Number(politics.lastCoupTurn) || 0)
+    if (politics.coup) {
+      const validClique = ['sword', 'alchemy', 'law'].includes(politics.coup.clique)
+      if (!validClique || !Number.isFinite(politics.coup.deadlineTurn)) {
+        politics.coup = null
+        warnings.push(faction.name + ' 的逼宫记录损坏，已清除')
+      }
+    }
+  }
+  return warnings
+}
+
+function repairAiIntel(state: GameState): string[] {
+  const warnings: string[] = []
+  if (!state.aiIntel || typeof state.aiIntel !== 'object') state.aiIntel = {}
+  for (const [factionId, bucket] of Object.entries(state.aiIntel)) {
+    if (!state.factions[factionId]) {
+      delete state.aiIntel[factionId]
+      continue
+    }
+    if (!bucket || typeof bucket !== 'object') {
+      delete state.aiIntel[factionId]
+      continue
+    }
+    for (const [cityId, intel] of Object.entries(bucket)) {
+      if (!state.cities[cityId] || !intel || typeof intel !== 'object') {
+        delete bucket[cityId]
+        continue
+      }
+      intel.turn = Math.max(0, Number(intel.turn) || 0)
+      intel.defense = Math.max(0, Number(intel.defense) || 0)
+      intel.militia = Math.max(0, Number(intel.militia) || 0)
+      intel.characters = Math.max(0, Number(intel.characters) || 0)
+    }
+  }
+  return warnings
+}
+
+function repairAscension(state: GameState): string[] {
+  const warnings: string[] = []
+  const ascension = state.ritual.ascension
+  if (!ascension?.charId) return warnings
+  const character = state.characters[ascension.charId]
+  if (!character || character.factionId !== state.playerId) {
+    state.ritual.ascension = { charId: null, startedTurn: 0, completeTurn: 0, tribulations: 0 }
+    warnings.push('飞升仪式施法者失效，仪式已中断')
+    return warnings
+  }
+  if (!Number.isFinite(ascension.completeTurn) || ascension.completeTurn <= 0) {
+    ascension.completeTurn = state.turn + 3
   }
   return warnings
 }
@@ -704,6 +888,18 @@ function repairCharacterExtras(state: GameState): string[] {
   const warnings: string[] = []
   const equipped = new Set<string>()
   for (const character of Object.values(state.characters)) {
+    if (
+      character.clique !== 'sword' &&
+      character.clique !== 'alchemy' &&
+      character.clique !== 'law'
+    ) {
+      const traits = Array.isArray(character.traits) ? character.traits : []
+      character.clique = cliqueForCharacter(
+        traits,
+        character.root,
+        stableRoll(character.id),
+      )
+    }
     if (!character.bonus || typeof character.bonus !== 'object') {
       character.bonus = { powerPct: 0, cultPct: 0, breakBonus: 0, lifespan: 0 }
     }

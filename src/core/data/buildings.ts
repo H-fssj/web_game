@@ -288,6 +288,24 @@ export const BUILDINGS: Record<BuildingKey, BuildingDef> = {
     ],
     desc: '炼器之所：等级决定可炼图谱阶与成品品质，兼售器收入；Lv.4–6 需扩建城池',
   },
+  altar: {
+    key: 'altar',
+    name: '血祭坛',
+    glyph: '祭',
+    category: 'mystic',
+    cost: [1800, 3000, 4600, 6600, 9000, 11800],
+    upkeep: [30, 45, 62, 82, 105, 132],
+    buildTurns: [3, 3, 4, 4, 5, 5],
+    effects: [
+      { cultPct: 0.02, loyaltyPerYear: -1 },
+      { cultPct: 0.04, loyaltyPerYear: -1 },
+      { cultPct: 0.06, loyaltyPerYear: -2 },
+      { cultPct: 0.08, loyaltyPerYear: -2 },
+      { cultPct: 0.1, loyaltyPerYear: -3 },
+      { cultPct: 0.12, loyaltyPerYear: -3 },
+    ],
+    desc: '邪祭之所：解锁血祭，等级越高单次血值越多；代价是全城忠诚持续下降',
+  },
 }
 
 export const BUILDING_KEYS = Object.keys(BUILDINGS) as BuildingKey[]

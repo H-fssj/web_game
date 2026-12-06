@@ -1,6 +1,6 @@
 /** 顶栏：势力、纪年、四种资源、胜利进度、菜单 */
 import { useGameStore } from '../../store/gameStore'
-import { factionSummary, victoryProgress } from '../../core/selectors'
+import { factionSummary, inventoryTotal, victoryProgress } from '../../core/selectors'
 import { yearOf } from '../../core/state'
 import { modeName } from '../../core/data/modes'
 import { tierTotals } from '../../core/data/materials'
@@ -29,10 +29,11 @@ export function TopBar() {
           .slice(-3)
           .map((tier) => tier + '阶×' + fmtInt(materialTotals[tier] ?? 0))
           .join(' ')
+  const itemTotal = inventoryTotal(game, game.playerId)
   const materialTitle =
-    '材料（按阶）：' +
+    '仓库：材料按阶 ' +
     (tiers.length > 0 ? tiers.map((tier) => tier + '阶 ' + fmtInt(materialTotals[tier] ?? 0)).join(' / ') : '暂无') +
-    '。点击打开材料仓库，可查看来源、按类筛选与坊市买卖。'
+    '；成品 ' + itemTotal + ' 件。点击打开仓库，查看材料、丹药、武器、护甲与宝物。'
 
   return (
     <header className="topbar">
@@ -78,13 +79,8 @@ export function TopBar() {
           }}
         >
           <i className="ic red" />
-          <span className="k">材料</span>
-          <b>{materialLabel}</b>
-        </div>
-        <div className="chip" title="府库：成品丹药与法宝，在修士档案里装备或服用">
-          <i className="ic blue" />
-          <span className="k">府库</span>
-          <b>{player.inventory.length} 件</b>
+          <span className="k">仓库</span>
+          <b>{materialLabel} · {itemTotal} 件</b>
         </div>
       </div>
 
@@ -94,21 +90,39 @@ export function TopBar() {
         <span className="vtag" title="九仙降世：首次通关 9 处不同秘境，集齐九道仙缘">
           九仙 <b>{victory.ritual.immortalSeals}/{victory.ritual.immortalGoal}</b>
         </span>
-        <span className="vtag" title="邪祭天开：在城中以人口献祭，累计 9000 血值">
+        <span className="vtag" title="邪祭天开：在血祭坛献祭，累计 9000 血值。每回合一次、同城 4 回合冷却">
           邪祭 <b>{fmtCompact(victory.ritual.blood)}/{fmtCompact(victory.ritual.bloodGoal)}</b>
+        </span>
+        <span
+          className={'vtag' + (victory.ascension.active ? '' : ' locked')}
+          title="白日飞升：渡劫圆满的弟子闭关 3 回合，破关即胜利"
+        >
+          飞升{' '}
+          <b>
+            {victory.ascension.active
+              ? victory.ascension.complete
+                ? '破关'
+                : victory.ascension.remainingTurns + ' 回合'
+              : '未启'}
+          </b>
+        </span>
+        <span
+          className="vtag"
+          title={
+            '万民归心：占领半数以上城池，平均忠诚 ≥' + victory.mandate.goalAverage +
+            '，单城 ≥' + victory.mandate.goalMin + '，声望 ≥' + victory.mandate.goalReputation
+          }
+        >
+          民心 <b>{Math.round(victory.mandate.share * 100)}%</b>
         </span>
         <span
           className={'vtag' + (victory.hegemony.leader ? '' : ' locked')}
           title="盟主共主：成为盟主，联盟控制全部城池，且你占联盟城池一半以上"
         >
-          盟主 <b>
-            {victory.hegemony.current}/{victory.hegemony.total}
-          </b>
+          盟主 <b>{victory.hegemony.current}/{victory.hegemony.total}</b>
         </span>
         <span className="vtag" title="亲自占领全部城池即胜利">
-          霸业 <b>
-            {victory.conquest.current}/{victory.conquest.total}
-          </b>
+          霸业 <b>{victory.conquest.current}/{victory.conquest.total}</b>
         </span>
       </div>
 
