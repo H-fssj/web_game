@@ -20,6 +20,8 @@ function stageLegion(
     militia,
     departTurn: state.turn,
     arriveTurn: state.turn,
+    path: [],
+    moveCost: 0,
   }
   state.legions[id] = legion
   for (const charId of charIds) {
@@ -60,7 +62,7 @@ describe('战斗结算', () => {
     resolveLegionArrival(state, legion)
     expect(state.stats.battles).toBe(before)
     expect(state.characters.c_baizhi.location).toEqual({ kind: 'city', cityId: 'tianshu' })
-    expect(state.cities.tianshu.garrison.militia).toBe(1400)
+    expect(state.cities.tianshu.garrison.militia).toBe(1600)
   })
 
   it('中立城池有守军时会抵抗，而不是直接接管', () => {

@@ -5,14 +5,13 @@ import type { ItemKind } from '../../core/types'
 import { craftOption, itemDisplayName, itemEffectOf, marketLevel } from '../../core/selectors'
 import {
   ITEM_KIND_NAMES,
-  MATERIAL_NAMES,
   QUALITY_NAMES,
   RECIPES,
   describeEffect,
-  materialName,
-  materialPrice,
+  describeRecipeMaterials,
   recipeOf,
 } from '../../core/data/items'
+import { materialIdsOf, materialName, tierTotals } from '../../core/data/materials'
 import { fmtInt } from '../../core/format'
 import { Empty, Section, Tag } from '../components/Basics'
 import { Btn, Sheet, TabBar } from '../components/Controls'
@@ -27,6 +26,7 @@ const KIND_TABS: Array<{ key: ItemKind; label: string }> = [
 export function CraftScreen({ cityId }: { cityId: string }) {
   const game = useGameStore((state) => state.game)
   const closeModal = useGameStore((state) => state.closeModal)
+  const openModal = useGameStore((state) => state.openModal)
   const dispatchWithResult = useGameStore((state) => state.dispatchWithResult)
   const [kind, setKind] = useState<ItemKind>('pill')
   const [note, setNote] = useState<string | null>(null)
@@ -41,6 +41,7 @@ export function CraftScreen({ cityId }: { cityId: string }) {
   const recipes = RECIPES.filter((recipe) => recipe.kind === kind)
   const market = marketLevel(game, game.playerId)
   const materials = faction?.resources.materials ?? {}
+  const materialTotals = tierTotals(materials)
   const materialTiers = [1, 2, 3, 4, 5]
 
   return (
@@ -56,9 +57,7 @@ export function CraftScreen({ cityId }: { cityId: string }) {
           <div className="recipe-list">
             {recipes.map((recipe) => {
               const option = craftOption(game, city, recipe.key)
-              const mats = Object.entries(recipe.materials)
-                .map(([tier, need]) => materialName(Number(tier)) + ' ×' + need)
-                .join(' · ')
+              const mats = describeRecipeMaterials(recipe)
               return (
                 <div className={'recipe-row' + (option?.reason ? ' blocked' : '')} key={recipe.key}>
                   <div className="recipe-head">
@@ -120,28 +119,27 @@ export function CraftScreen({ cityId }: { cityId: string }) {
 
           <Section title="材料库存" note={market > 0 ? '集市 Lv.' + market : '无集市'}>
             {materialTiers.map((tier) => {
-              const have = materials[tier] ?? 0
-              const price = materialPrice(tier)
+              const have = materialTotals[tier] ?? 0
               return (
                 <div className="mat-row" key={tier}>
-                  <span className="k">{MATERIAL_NAMES[tier]}</span>
+                  <span className="k">{tier} 阶材料</span>
                   <span className="v">×{fmtInt(have)}</span>
-                  <Btn
-                    size="sm"
-                    disabled={!isOwn || market < 1 || !faction || faction.resources.stone < price}
-                    title={market < 1 ? '需要至少一座集市（Lv.1）' : '收购 1 份，耗 ' + price + ' 灵石'}
-                    onClick={() => {
-                      const result = dispatchWithResult({ kind: 'buyMaterial', tier, amount: 1 })
-                      setNote(result.ok ? result.messages.join('；') : result.error)
-                    }}
-                  >
-                    买 1（{fmtInt(price)}）
-                  </Btn>
+                  <span className="sub" style={{ fontSize: 10, color: 'var(--muted)' }}>
+                    {materialIdsOf(tier)
+                      .map((id) => materialName(id) + ' ' + (materials[id] ?? 0))
+                      .join(' · ')}
+                  </span>
                 </div>
               )
             })}
+            <div className="btnrow" style={{ padding: '8px 0 0' }}>
+              <Btn size="sm" tone="dim" onClick={() => openModal({ kind: 'warehouse' })}>
+                打开材料仓库（买卖 / 来源）
+              </Btn>
+            </div>
             <div style={{ marginTop: 8, fontSize: 10, color: 'var(--muted)', lineHeight: 1.8 }}>
-              材料来源：资源点每年产出、秘境掉落、随机事件、坊市收购。
+              配方按「阶 + 类」消耗：丹方多需灵草，器坊多需矿石 / 兽材 / 灵玉，高阶配方还要遗物。
+              灵草 / 矿石 / 兽材 / 灵玉 / 遗物分别来自对应资源点、秘境与事件。
             </div>
           </Section>
 

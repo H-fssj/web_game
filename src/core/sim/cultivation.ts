@@ -1,7 +1,8 @@
 /** 修行：每年修为增长、年龄、寿元、突破判定、自动/一键突破 */
 import type { Character, FactionId, GameState, RealmTier, Stage } from '../types'
 import { AUTO_BREAKTHROUGH_MIN_CHANCE, nextRealmStep, realmLabel } from '../data/realms'
-import { breakthroughPreview, breakthroughReadyList, charLifespan, cultivationPreview } from '../selectors'
+import { consumeRequirements } from '../data/materials'
+import { breakthroughPreview, breakthroughReadyList, charLifespan, cultivationPreview, modeModifiers } from '../selectors'
 import { chance, nextFloat } from '../rng'
 import { addLog } from './log'
 import { addHistory, removeCharacter } from './characters'
@@ -53,8 +54,10 @@ export function attemptBreakthrough(state: GameState, character: Character): Bre
 
   faction.resources.stone -= preview.stoneCost
   if (preview.materialTier > 0) {
-    const have = faction.resources.materials[preview.materialTier] ?? 0
-    faction.resources.materials[preview.materialTier] = Math.max(0, have - preview.materialCount)
+    const paid = consumeRequirements(faction.resources.materials, [
+      { tier: preview.materialTier, count: preview.materialCount },
+    ])
+    if (!paid) return fail('突破材料不足')
   }
 
   const success = nextFloat(state) < preview.chance
@@ -106,6 +109,7 @@ function outcomeText(characterName: string, outcome: BreakthroughOutcome): strin
  */
 export function autoBreakthrough(state: GameState, factionId: FactionId): string[] {
   if (factionId === state.playerId && !state.autoBreakthrough) return []
+  if (factionId === state.playerId && !modeModifiers(state).autoBreakthroughAllowed) return []
   const messages: string[] = []
   const ready = breakthroughReadyList(state, factionId).filter(
     (entry) => entry.preview.chance >= AUTO_BREAKTHROUGH_MIN_CHANCE,

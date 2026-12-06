@@ -12,6 +12,8 @@ import { BreakthroughScreen } from '../ui/screens/BreakthroughScreen'
 import { AttackScreen } from '../ui/screens/AttackScreen'
 import { CraftScreen } from '../ui/screens/CraftScreen'
 import { DungeonScreen } from '../ui/screens/DungeonScreen'
+import { StartScreen } from '../ui/screens/StartScreen'
+import { WarehouseScreen } from '../ui/screens/WarehouseScreen'
 import { EndingScreen, HelpScreen, MenuScreen } from '../ui/screens/SystemScreens'
 import { Toast } from '../ui/components/Controls'
 
@@ -26,7 +28,7 @@ export function App() {
       const target = event.target as HTMLElement | null
       if (target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName)) return
       if (event.code === 'Space') {
-        if (ui.modal) return
+        if (ui.modal || ui.startScreen) return
         event.preventDefault()
         dispatch({ kind: 'endTurn' })
       }
@@ -34,7 +36,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [ui.modal, dispatch, closeModal])
+  }, [ui.modal, ui.startScreen, dispatch, closeModal])
 
   return (
     <div className="app">
@@ -63,10 +65,12 @@ export function App() {
       {ui.modal?.kind === 'dungeon' ? (
         <DungeonScreen initialCityId={ui.modal.cityId} initialDungeonId={ui.modal.dungeonId} />
       ) : null}
+      {ui.modal?.kind === 'warehouse' ? <WarehouseScreen /> : null}
       {ui.modal?.kind === 'menu' ? <MenuScreen /> : null}
       {ui.modal?.kind === 'help' ? <HelpScreen /> : null}
 
       {game.status !== 'playing' ? <EndingScreen /> : null}
+      {ui.startScreen ? <StartScreen /> : null}
       {ui.toast ? <Toast text={ui.toast.text} kind={ui.toast.kind} /> : null}
     </div>
   )

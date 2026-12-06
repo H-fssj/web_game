@@ -13,6 +13,8 @@ export interface BuildingEffect {
   popCapPct?: number
   /** 粮食存量上限 */
   storagePct?: number
+  /** 资源点材料产出 */
+  materialPct?: number
   /** 灵根检测 +N/年 */
   detectFlat?: number
   /** 城防系数（加法） */
@@ -80,6 +82,21 @@ export const BUILDINGS: Record<BuildingKey, BuildingDef> = {
     buildTurns: [2, 2, 3],
     effects: [{ storagePct: 0.5 }, { storagePct: 1 }, { storagePct: 1.5 }],
     desc: '粮食存量上限 +50%/级',
+  },
+  warehouse: {
+    key: 'warehouse',
+    name: '库房',
+    glyph: '库',
+    category: 'economy',
+    cost: [500, 900, 1500],
+    upkeep: [8, 14, 22],
+    buildTurns: [2, 2, 3],
+    effects: [
+      { materialPct: 0.15, storagePct: 0.2 },
+      { materialPct: 0.3, storagePct: 0.4 },
+      { materialPct: 0.5, storagePct: 0.6 },
+    ],
+    desc: '资源点材料 +15%/级，粮食存量上限 +20%/级',
   },
   school: {
     key: 'school',

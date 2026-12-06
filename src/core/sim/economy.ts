@@ -8,9 +8,14 @@ import { charactersInCity, createCharacter, makeId } from '../state'
 import { chance } from '../rng'
 import { addLog } from './log'
 import { evacuateCity, roleCharacter } from './characters'
+import { tributeToLeader } from './diplomacy'
 
 export const OFFER_COST = 200
 export const MAX_OFFERS = 6
+/** AI 势力修士上限，防止长局中 AI 无限招人拖慢结算 */
+const MAX_AI_CHARS = 16
+/** 单城驻军修士上限，避免一座城堆几十人 */
+const MAX_CITY_CHARS = 6
 
 export interface EconomyReport {
   factionId: string
@@ -52,6 +57,9 @@ function settleTalent(state: GameState, faction: Faction, city: City): void {
       })
       addLog(state, city.name + ' 测出一名灵根弟子「' + character.name + '」，可收入门下。', 'good')
     } else {
+      const factionChars = Object.values(state.characters).filter((char) => char.factionId === faction.id).length
+      if (factionChars >= MAX_AI_CHARS) break
+      if (charactersInCity(state, city.id).length >= MAX_CITY_CHARS) break
       if (faction.resources.stone < OFFER_COST) break
       faction.resources.stone -= OFFER_COST
       createCharacter(state, { cityId: city.id, factionId: faction.id })
@@ -100,9 +108,10 @@ export function settleEconomy(state: GameState): EconomyReport[] {
       for (const site of Object.values(state.sites)) {
         if (siteOwner(state, site) !== city.id) continue
         const yieldInfo = siteYield(site)
-        if (yieldInfo.materialTier > 0) {
-          materials[yieldInfo.materialTier] = (materials[yieldInfo.materialTier] ?? 0) + yieldInfo.materialAmount
-        }
+        if (!yieldInfo.materialId) continue
+        const materialPct = cityBuildingTotals(city).materialPct
+        const amount = Math.max(1, Math.round(yieldInfo.materialAmount * (1 + materialPct)))
+        materials[yieldInfo.materialId] = (materials[yieldInfo.materialId] ?? 0) + amount
       }
 
       const hasFood = faction.resources.food > city.population * 0.02 || economy.foodNet > 0
@@ -116,9 +125,9 @@ export function settleEconomy(state: GameState): EconomyReport[] {
     }
 
     faction.resources.stone = Math.max(0, faction.resources.stone + stoneIncome - stoneUpkeep)
-    for (const [tier, amount] of Object.entries(materials)) {
-      const key = Number(tier)
-      faction.resources.materials[key] = (faction.resources.materials[key] ?? 0) + amount
+    for (const [materialId, amount] of Object.entries(materials)) {
+      faction.resources.materials[materialId] = (faction.resources.materials[materialId] ?? 0) + amount
+      state.stats.materialsGathered += amount
     }
 
     let newFood = faction.resources.food + foodNet
@@ -142,6 +151,9 @@ export function settleEconomy(state: GameState): EconomyReport[] {
       famine,
     })
   }
+
+  // 盟主抽成：在各国收入结算之后统一转移，避免结算顺序影响结果
+  tributeToLeader(state)
 
   return reports
 }

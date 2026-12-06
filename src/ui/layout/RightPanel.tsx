@@ -8,10 +8,23 @@ import {
   cityDefensePower,
   cityEconomy,
   cultivationPreview,
+  diplomacyRows,
   factionColor,
   factionName,
+  factionStance,
   nearestOwnCity,
+  relationLabel,
+  stanceName,
 } from '../../core/selectors'
+import { allianceOf } from '../../core/diplomacy'
+import {
+  ALLIANCE_MAX_MEMBERS,
+  CAMPAIGN_REPUTATION,
+  CAMPAIGN_STONE,
+  ELECTION_INTERVAL,
+  canProposeAlliance,
+  electionPreview,
+} from '../../core/sim/diplomacy'
 import { travelTurns } from '../../core/sim/movement'
 import { realmLabel } from '../../core/data/realms'
 import { COMPREHENSIONS, ROOTS, TRAITS } from '../../core/data/attributes'
@@ -27,6 +40,7 @@ const TABS: Array<{ key: RightTab; label: string }> = [
   { key: 'city', label: '城池' },
   { key: 'char', label: '修士' },
   { key: 'faction', label: '势力' },
+  { key: 'diplomacy', label: '外交' },
   { key: 'event', label: '事件' },
 ]
 
@@ -135,6 +149,15 @@ function EnemyCityTab({ game, city }: { game: GameState; city: City }) {
   const built = Object.entries(city.buildings).filter(([, value]) => !!value && value > 0)
   const nearby = nearestOwnCity(game, city)
   const eta = nearby ? travelTurns(game, nearby.city.id, city.id) : 0
+  const stance = city.owner ? factionStance(game, city.owner) : null
+  const canMarch = !!nearby && stance !== 'alliance'
+  const marchHint = !nearby
+    ? '本宗已无城池可以发兵'
+    : stance === 'alliance'
+      ? '盟友城池不可攻打'
+      : stance !== 'war' && stance !== null
+        ? '尚未宣战，请先在外交页宣战'
+        : '从「' + (nearby?.city.name ?? '') + '」发兵攻打' + city.name
 
   return (
     <>
@@ -158,12 +181,18 @@ function EnemyCityTab({ game, city }: { game: GameState; city: City }) {
           <>
             <KV k="出发城池" v={nearby.city.name} />
             <KV k="距离" v={nearby.distance + ' 格'} />
-            <KV k="预计抵达" v={eta + ' 回合'} tone="gold" />
+            <KV k="预计抵达" v={eta >= 999 ? '无路可达' : eta + ' 回合'} tone="gold" />
             <div className="tags" style={{ marginTop: 8 }}>
               <Tag>{city.specialty}</Tag>
               <Tag tone="gold">{level.slots} 槽位</Tag>
               {city.isCapital ? <Tag tone="gold">宗门山门</Tag> : null}
-              {city.owner ? <Tag tone="red">敌对势力</Tag> : <Tag>无主城池</Tag>}
+              {city.owner ? (
+                <Tag tone={factionStance(game, city.owner) === 'war' ? 'red' : factionStance(game, city.owner) === 'alliance' ? 'gold' : undefined}>
+                  {stanceName(factionStance(game, city.owner))}
+                </Tag>
+              ) : (
+                <Tag>无主城池</Tag>
+              )}
             </div>
           </>
         ) : (
@@ -196,11 +225,11 @@ function EnemyCityTab({ game, city }: { game: GameState; city: City }) {
       <div className="btnrow">
         <Btn
           tone="gold"
-          disabled={!nearby}
-          title={nearby ? '从「' + nearby.city.name + '」发兵攻打' + city.name : '本宗已无城池可以发兵'}
+          disabled={!canMarch}
+          title={marchHint}
           onClick={() => nearby && openModal({ kind: 'attack', fromCityId: nearby.city.id, toCityId: city.id })}
         >
-          出征
+          {stance === 'alliance' ? '盟友' : stance && stance !== 'war' ? '需先宣战' : '出征'}
         </Btn>
       </div>
     </>
@@ -358,6 +387,172 @@ function EventTab({ game }: { game: GameState }) {
   )
 }
 
+function DiplomacyTab({ game }: { game: GameState }) {
+  const dispatch = useGameStore((state) => state.dispatch)
+  const alliance = allianceOf(game, game.playerId)
+  const player = game.factions[game.playerId]
+  const rows = diplomacyRows(game)
+  const offers = game.diplomacyOffers
+  const electionRows = alliance ? electionPreview(game, alliance) : []
+  const campaigned = alliance ? (alliance.campaignBonus[game.playerId] ?? 0) >= 18 : false
+  const targetCities = Object.values(game.cities).filter(
+    (city) => city.owner !== game.playerId && !(city.owner && alliance?.members.includes(city.owner)),
+  )
+
+  return (
+    <>
+      {offers.length > 0 ? (
+        <Section title="外交来使" note={offers.length + ' 封'}>
+          {offers.map((offer) => (
+            <div className="diplo-offer" key={offer.id}>
+              <div className="diplo-offer-head">
+                <b>{game.factions[offer.fromFactionId]?.name ?? '来使'}</b>
+                <Tag tone={offer.kind === 'alliance' ? 'gold' : undefined}>
+                  {offer.kind === 'alliance' ? '结盟' : '停战'}
+                </Tag>
+              </div>
+              <div className="diplo-offer-note">{offer.note}</div>
+              <div className="btnrow">
+                <Btn size="sm" tone="gold" onClick={() => dispatch({ kind: 'acceptDiploOffer', offerId: offer.id })}>
+                  接受
+                </Btn>
+                <Btn size="sm" tone="dim" onClick={() => dispatch({ kind: 'rejectDiploOffer', offerId: offer.id })}>
+                  拒绝
+                </Btn>
+              </div>
+            </div>
+          ))}
+        </Section>
+      ) : null}
+
+      <Section
+        title={alliance ? '「' + alliance.name + '」' : '联盟'}
+        note={alliance ? alliance.members.length + ' / ' + ALLIANCE_MAX_MEMBERS + ' 家' : '未结盟'}
+      >
+        {alliance ? (
+          <>
+            <KV
+              k="盟主"
+              v={(game.factions[alliance.leaderId]?.name ?? '—') + (alliance.leaderId === game.playerId ? '（你）' : '')}
+              tone={alliance.leaderId === game.playerId ? 'gold' : undefined}
+            />
+            <KV k="成员" v={alliance.members.map((id) => game.factions[id]?.name ?? id).join('、')} />
+            <KV k="共同目标" v={alliance.targetCityId ? game.cities[alliance.targetCityId]?.name ?? '—' : '未指定'} />
+            <KV k="下届选举" v={'第 ' + alliance.electionDueTurn + ' 回合（每 ' + ELECTION_INTERVAL + ' 回合）'} />
+            <div className="tags" style={{ marginTop: 8 }}>
+              {electionRows.map((row) => (
+                <Tag key={row.factionId} tone={row.isLeader ? 'gold' : undefined}>
+                  {row.name} {row.votes}票 / 威望 {row.prestige}
+                  {row.isPlayer ? ' · 你' : ''}
+                </Tag>
+              ))}
+            </div>
+            <div className="btnrow" style={{ marginTop: 8 }}>
+              <Btn
+                size="sm"
+                tone="gold"
+                disabled={campaigned || player.resources.stone < CAMPAIGN_STONE || player.resources.reputation < CAMPAIGN_REPUTATION}
+                title={'花费 ' + CAMPAIGN_STONE + ' 灵石与 ' + CAMPAIGN_REPUTATION + ' 声望，威望 +18'}
+                onClick={() => dispatch({ kind: 'campaignElection' })}
+              >
+                {campaigned ? '本轮已竞选' : '竞选盟主'}
+              </Btn>
+              <Btn size="sm" tone="dim" onClick={() => dispatch({ kind: 'leaveAlliance' })}>
+                退出联盟
+              </Btn>
+            </div>
+            {alliance.leaderId === game.playerId ? (
+              <label className="diplo-target">
+                <span>指定共同目标</span>
+                <select
+                  value={alliance.targetCityId ?? ''}
+                  onChange={(event) => {
+                    if (event.target.value) dispatch({ kind: 'setAllianceTarget', cityId: event.target.value })
+                  }}
+                >
+                  <option value="">未指定</option>
+                  {targetCities.map((city) => (
+                    <option value={city.id} key={city.id}>
+                      {city.name}
+                      {city.owner ? '（' + (game.factions[city.owner]?.name ?? '') + '）' : '（无主）'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+          </>
+        ) : (
+          <div style={{ fontSize: 11, lineHeight: 1.8, color: 'var(--muted)' }}>
+            尚未结盟。与关系 ≥30 的势力可提议结盟；联盟最多 {ALLIANCE_MAX_MEMBERS} 家，盟主每 {ELECTION_INTERVAL} 回合由成员推选。
+            盟主可指定共同进攻目标，并抽取盟员 5% 年入。
+          </div>
+        )}
+      </Section>
+
+      <Section title="天下势力" note={rows.length + ' 家'}>
+        {rows.map((row) => {
+          const reason = canProposeAlliance(game, game.playerId, row.factionId)
+          const atWar = row.stance === 'war'
+          const ally = row.stance === 'alliance'
+          return (
+            <div className="diplo-row" key={row.factionId}>
+              <div className="diplo-row-head">
+                <span className="flag" style={{ background: row.color }} />
+                <b>{row.name}</b>
+                <Tag tone={ally ? 'gold' : atWar ? 'red' : undefined}>{stanceName(row.stance)}</Tag>
+                <span className="diplo-rel">
+                  {row.relation > 0 ? '+' : ''}
+                  {Math.round(row.relation)} · {relationLabel(row.relation)}
+                </span>
+              </div>
+              <div className="diplo-row-meta">
+                {row.cities} 城 · 战力 {fmtInt(row.power)} · {row.alive ? '存续' : '已亡'}
+              </div>
+              <Bar value={(row.relation + 100) / 200} tone={row.relation < -30 ? 'red' : row.relation > 30 ? 'gold' : ''} />
+              {!ally && row.alive ? (
+                <div className="btnrow">
+                  <Btn
+                    size="sm"
+                    tone="gold"
+                    disabled={!!reason}
+                    title={reason ?? '结盟（需关系 ≥30，联盟未满）'}
+                    onClick={() => dispatch({ kind: 'proposeAlliance', factionId: row.factionId })}
+                  >
+                    结盟
+                  </Btn>
+                  {atWar ? (
+                    <Btn
+                      size="sm"
+                      tone="dim"
+                      disabled={player.resources.stone < 600 || player.resources.reputation < 5}
+                      onClick={() => dispatch({ kind: 'proposePeace', factionId: row.factionId })}
+                    >
+                      停战
+                    </Btn>
+                  ) : (
+                    <>
+                      <Btn size="sm" tone="dim" onClick={() => dispatch({ kind: 'gift', factionId: row.factionId })}>
+                        赠礼
+                      </Btn>
+                      <Btn
+                        size="sm"
+                        tone="dim"
+                        onClick={() => dispatch({ kind: 'declareWar', factionId: row.factionId })}
+                      >
+                        宣战
+                      </Btn>
+                    </>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          )
+        })}
+      </Section>
+    </>
+  )
+}
+
 export function RightPanel() {
   const game = useGameStore((state) => state.game)
   const ui = useGameStore((state) => state.ui)
@@ -371,6 +566,7 @@ export function RightPanel() {
       {ui.tab === 'city' ? city ? <CityTab game={game} city={city} /> : <Empty>点击地图上的城池查看详情</Empty> : null}
       {ui.tab === 'char' ? character ? <CharTab game={game} character={character} /> : <Empty>点击驻军中的修士查看详情</Empty> : null}
       {ui.tab === 'faction' ? <FactionTab game={game} /> : null}
+      {ui.tab === 'diplomacy' ? <DiplomacyTab game={game} /> : null}
       {ui.tab === 'event' ? <EventTab game={game} /> : null}
     </aside>
   )

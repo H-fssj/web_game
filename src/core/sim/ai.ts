@@ -3,18 +3,44 @@
  * 每个回合最多：建造 1 次、突破 1 人、出兵 1 次、赏赐 1 人。
  */
 import type { BuildingKey, City, FactionId, GameState } from '../types'
-import { cityDefensePower, charPower, buildOption, officialCandidates, breakthroughPreview, cityUpgradeOption } from '../selectors'
+import {
+  cityDefensePower,
+  charPower,
+  buildOption,
+  officialCandidates,
+  breakthroughPreview,
+  cityUpgradeOption,
+  factionAggressionMultiplier,
+} from '../selectors'
 import { charactersInCity } from '../state'
 import { stageExpNeed } from '../data/realms'
 import { hexDistance } from '../hex'
+import { areAllied, allianceOf, isAtWar, relationOf } from '../diplomacy'
+import { travelInfo } from './movement'
+import { declareWar } from './diplomacy'
 import { attemptBreakthrough } from './cultivation'
 import { startConstruction } from './build'
 import { startCityUpgrade } from './cityUpgrade'
 import { dispatchLegion } from './movement'
 import { roleCharacter } from './characters'
 import { addLog } from './log'
+import { chance } from '../rng'
 
-const BUILD_PRIORITY: BuildingKey[] = ['manor', 'farm', 'wall', 'school', 'alchemy', 'market', 'granary', 'house', 'spirit', 'forge', 'shield', 'mine']
+const BUILD_PRIORITY: BuildingKey[] = [
+  'manor',
+  'farm',
+  'wall',
+  'school',
+  'warehouse',
+  'granary',
+  'market',
+  'alchemy',
+  'house',
+  'spirit',
+  'forge',
+  'shield',
+  'mine',
+]
 
 /** 按优先级补第一座缺的建筑；都补齐了就升等级最低的 */
 function chooseBuilding(state: GameState, city: City): BuildingKey | null {
@@ -101,8 +127,22 @@ function pickSendChars(state: GameState, city: City): string[] {
 function considerAttack(state: GameState, factionId: FactionId, cities: City[]): boolean {
   // 同一势力同时只允许一支军团在路上，避免 AI 把家底全送出去
   if (Object.values(state.legions).some((legion) => legion.factionId === factionId)) return false
+  const faction = state.factions[factionId]
+  const aggression = Math.min(1.8, (faction?.ai?.aggression ?? 0.5) * factionAggressionMultiplier(state))
+  const alliance = allianceOf(state, factionId)
+  const allianceTarget = alliance && alliance.leaderId === factionId ? alliance.targetCityId : null
+  // 同一回合内城池守备不会变，缓存城防，避免对每对城池重复算经济
+  const defenseCache = new Map<string, number>()
+  const defenseOf = (city: City): number => {
+    const cached = defenseCache.get(city.id)
+    if (cached !== undefined) return cached
+    const value = cityDefensePower(state, city)
+    defenseCache.set(city.id, value)
+    return value
+  }
+
   let best:
-    | { from: City; to: City; charIds: string[]; militia: number; chance: number }
+    | { from: City; to: City; charIds: string[]; militia: number; win: number; defense: number; needsWar: boolean }
     | null = null
 
   for (const from of cities) {
@@ -118,17 +158,35 @@ function considerAttack(state: GameState, factionId: FactionId, cities: City[]):
 
     for (const to of Object.values(state.cities)) {
       if (to.owner === factionId) continue
-      if (hexDistance(from.hex, to.hex) > 8) continue
-      const defense = cityDefensePower(state, to)
-      const chance = power / Math.max(1, power + defense)
-      if (chance < 0.62) continue
-      if (!best || chance > best.chance || (chance === best.chance && defense < cityDefensePower(state, best.to))) {
-        best = { from, to, charIds, militia, chance }
+      if (to.owner && areAllied(state, factionId, to.owner)) continue
+      // 先按直线距离粗筛，避免为全图每对城池做寻路
+      if (hexDistance(from.hex, to.hex) > 14) continue
+      const atWar = !to.owner || isAtWar(state, factionId, to.owner)
+      const travel = travelInfo(state, from.id, to.id)
+      if (!travel.reachable || travel.turns > 8) continue
+      const defense = defenseOf(to)
+      const win = power / Math.max(1, power + defense)
+
+      if (!atWar && to.owner) {
+        // 未宣战：只有在关系极差、明显占优、且 AI 够凶时才考虑开战
+        if (relationOf(state, factionId, to.owner) > -20) continue
+        if (power < defense * 1.55) continue
+        if (!chance(state, 0.10 * aggression)) continue
+      }
+
+      const threshold = 0.6 - aggression * 0.1 - (allianceTarget === to.id ? 0.1 : 0)
+      if (win < threshold) continue
+      if (!best || win > best.win || (win === best.win && defense < best.defense)) {
+        best = { from, to, charIds, militia, win, defense, needsWar: !atWar && !!to.owner }
       }
     }
   }
 
   if (!best) return false
+  if (best.needsWar && best.to.owner) {
+    const error = declareWar(state, factionId, best.to.owner)
+    if (error) return false
+  }
   const result = dispatchLegion(state, factionId, best.from.id, best.to.id, best.charIds, best.militia)
   return !result.error
 }
@@ -159,5 +217,3 @@ export function runAiFaction(state: GameState, factionId: FactionId): void {
   const attacked = considerAttack(state, factionId, cities)
   if (!attacked) awardOnce(state, factionId)
 }
-
-

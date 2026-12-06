@@ -6,8 +6,9 @@
  */
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { GameState } from '../core/types'
-import { MAP_COLS, MAP_ROWS, RIVER, ROAD_PAIRS, TERRAIN_GRID } from '../core/data/map'
+import { MAP_COLS, MAP_ROWS, REGIONS, RIVERS, ROAD_PAIRS, TERRAIN_GRID } from '../core/data/map'
 import { TERRAINS } from '../core/data/terrain'
+import { findPath } from '../core/pathfinding'
 import { hexPolygonPoints, type Pixel } from '../core/hex'
 import { factionColor, factionName } from '../core/selectors'
 import { computeTerritory } from './territory'
@@ -101,8 +102,12 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
     return () => element.removeEventListener('wheel', onWheel)
   }, [])
 
-  // 以高度为基准计算格子大小，保证一屏填满地图，横向靠平移浏览
-  const R = clamp((box.height - 20) / (1.5 * (MAP_ROWS - 1) + 2), 8, 34)
+  // 以宽高同时约束计算格子大小，v0.3 的 60×40 大地图默认一屏可见
+  const fitR = Math.min(
+    (box.width - 24) / (FX * (MAP_COLS + 0.5)),
+    (box.height - 20) / (1.5 * (MAP_ROWS - 1) + 2),
+  )
+  const R = clamp(fitR, 5, 30)
   const ox = (R * FX) / 2 + 10
   const oy = R + 10
   const vw = R * FX * (MAP_COLS + 0.5) + 20
@@ -114,11 +119,11 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
   const cityPoints = new Map(cities.map((city) => [city.id, point(city.hex.c, city.hex.r)]))
   const territory = computeTerritory(cities)
   const legions = Object.values(game.legions)
-  const markerR = Math.max(7, Math.min(14, R * 0.5))
-  const labelH = Math.max(15, Math.min(20, R * 0.75))
+  const markerR = Math.max(5.5, Math.min(13, R * 0.5))
+  const labelH = Math.max(12, Math.min(19, R * 0.7))
+  const showLabels = R >= 6.5
 
-  const capital = cities.find((city) => city.owner === game.playerId && city.isCapital)
-  const focus = capital ? point(capital.hex.c, capital.hex.r) : { x: vw / 2, y: vh / 2 }
+  const focus = { x: vw / 2, y: vh / 2 }
   const centerX = camera.cx >= 0 ? camera.cx : focus.x
   const centerY = camera.cy >= 0 ? camera.cy : focus.y
 
@@ -128,18 +133,30 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
   const vbX = viewW >= vw ? (vw - viewW) / 2 : clamp(centerX - viewW / 2, 0, vw - viewW)
   const vbY = viewH >= vh ? (vh - viewH) / 2 : clamp(centerY - viewH / 2, 0, vh - viewH)
 
-  const riverPoints = RIVER.map((hex) => point(hex.c, hex.r))
-  let riverPath = ''
-  if (riverPoints.length > 0) {
-    riverPath = 'M ' + riverPoints[0].x + ' ' + riverPoints[0].y
-    for (let i = 1; i < riverPoints.length - 1; i++) {
-      const xc = (riverPoints[i].x + riverPoints[i + 1].x) / 2
-      const yc = (riverPoints[i].y + riverPoints[i + 1].y) / 2
-      riverPath += ' Q ' + riverPoints[i].x + ' ' + riverPoints[i].y + ' ' + xc + ' ' + yc
+  const riverPaths = RIVERS.map((river) => {
+    const points = river.map((hex) => point(hex.c, hex.r))
+    if (points.length === 0) return ''
+    let path = 'M ' + points[0].x + ' ' + points[0].y
+    for (let i = 1; i < points.length - 1; i++) {
+      const xc = (points[i].x + points[i + 1].x) / 2
+      const yc = (points[i].y + points[i + 1].y) / 2
+      path += ' Q ' + points[i].x + ' ' + points[i].y + ' ' + xc + ' ' + yc
     }
-    const last = riverPoints[riverPoints.length - 1]
-    riverPath += ' L ' + last.x + ' ' + last.y
-  }
+    const last = points[points.length - 1]
+    path += ' L ' + last.x + ' ' + last.y
+    return path
+  })
+
+  const roadPaths = ROAD_PAIRS.map(([fromId, toId]) => {
+    const fromCity = game.cities[fromId]
+    const toCity = game.cities[toId]
+    const from = cityPoints.get(fromId)
+    const to = cityPoints.get(toId)
+    if (!fromCity || !toCity || !from || !to) return null
+    const result = findPath(fromCity.hex, toCity.hex)
+    if (!result.reachable || result.path.length < 2) return null
+    return result.path.map((hex) => point(hex.c, hex.r))
+  }).filter((path): path is Pixel[] => !!path)
 
   const selectCity = (id: string | null) => {
     if (suppressClick.current) return
@@ -229,29 +246,48 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
           aria-label="取消选择"
         />
 
-        {riverPath ? (
+        {riverPaths.length > 0 ? (
           <g className="map-river">
-            <path d={riverPath} fill="none" stroke="#123a49" strokeWidth={R * 0.34} strokeLinecap="round" strokeLinejoin="round" opacity={0.85} />
-            <path d={riverPath} fill="none" stroke="#2f6f82" strokeWidth={R * 0.1} strokeLinecap="round" strokeLinejoin="round" opacity={0.75} />
+            {riverPaths.map((riverPath, index) =>
+              riverPath ? (
+                <g key={'river-' + index}>
+                  <path d={riverPath} fill="none" stroke="#123a49" strokeWidth={R * 0.34} strokeLinecap="round" strokeLinejoin="round" opacity={0.85} />
+                  <path d={riverPath} fill="none" stroke="#2f6f82" strokeWidth={R * 0.1} strokeLinecap="round" strokeLinejoin="round" opacity={0.75} />
+                </g>
+              ) : null,
+            )}
           </g>
         ) : null}
 
         <g className="map-roads">
-          {ROAD_PAIRS.map(([fromId, toId]) => {
-            const from = cityPoints.get(fromId)
-            const to = cityPoints.get(toId)
-            if (!from || !to) return null
+          {roadPaths.map((path, index) => (
+            <polyline
+              key={'road-' + index}
+              points={path.map((p) => p.x + ',' + p.y).join(' ')}
+              fill="none"
+              stroke="rgba(201,169,97,0.24)"
+              strokeWidth={Math.max(1, R * 0.05)}
+              strokeDasharray="5 5"
+            />
+          ))}
+        </g>
+
+        <g className="map-regions" pointerEvents="none">
+          {REGIONS.map((region) => {
+            const p = point(region.center.c, region.center.r)
             return (
-              <line
-                key={fromId + '-' + toId}
-                x1={from.x}
-                y1={from.y}
-                x2={to.x}
-                y2={to.y}
-                stroke="rgba(201,169,97,0.24)"
-                strokeWidth={Math.max(1, R * 0.05)}
-                strokeDasharray="5 5"
-              />
+              <text
+                key={region.key}
+                x={p.x}
+                y={p.y + R * 0.4}
+                textAnchor="middle"
+                fontSize={Math.max(16, R * 1.4)}
+                fill={region.color}
+                opacity={0.1}
+                letterSpacing={6}
+              >
+                {region.name}
+              </text>
             )
           })}
         </g>
@@ -321,16 +357,29 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
             const from = cityPoints.get(legion.fromCityId)
             const to = cityPoints.get(legion.targetCityId)
             if (!from || !to) return null
+            const pathHexes = legion.path && legion.path.length >= 2 ? legion.path : []
+            const points = pathHexes.length > 0 ? pathHexes.map((hex) => point(hex.c, hex.r)) : [from, to]
             const span = Math.max(1, legion.arriveTurn - legion.departTurn)
             const progress = Math.min(1, Math.max(0, (game.turn - legion.departTurn) / span))
-            const x = from.x + (to.x - from.x) * progress
-            const y = from.y + (to.y - from.y) * progress
+            const segment = Math.min(points.length - 1, Math.max(0, Math.floor(progress * (points.length - 1))))
+            const nextPoint = points[Math.min(points.length - 1, segment + 1)]
+            const currentPoint = points[segment]
+            const localT = segment >= points.length - 1 ? 0 : progress * (points.length - 1) - segment
+            const x = currentPoint.x + (nextPoint.x - currentPoint.x) * localT
+            const y = currentPoint.y + (nextPoint.y - currentPoint.y) * localT
             const color = factionColor(game, legion.factionId)
-            const flag = Math.max(14, R * 0.8)
+            const flag = Math.max(12, R * 0.8)
             return (
               <g key={legion.id} className="legion-node">
                 <title>{factionName(game, legion.factionId) + ' 军团 → ' + (game.cities[legion.targetCityId]?.name ?? '')}</title>
-                <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke={color} strokeOpacity={0.25} strokeWidth={1} strokeDasharray="2 6" />
+                <polyline
+                  points={points.map((p) => p.x + ',' + p.y).join(' ')}
+                  fill="none"
+                  stroke={color}
+                  strokeOpacity={0.28}
+                  strokeWidth={1}
+                  strokeDasharray="2 6"
+                />
                 <line x1={x + 6} y1={y - 2} x2={x + 6} y2={y - flag} stroke="#d8d3c4" strokeWidth={1.2} />
                 <polygon
                   points={x + 6 + ',' + (y - flag) + ' ' + (x + 6 + flag * 0.8) + ',' + (y - flag + flag * 0.28) + ' ' + (x + 6) + ',' + (y - flag + flag * 0.56)}
@@ -390,19 +439,29 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
                   fill={color}
                   opacity={0.9}
                 />
-                <rect
-                  x={p.x - labelWidth / 2}
-                  y={labelY - labelH * 0.75}
-                  width={labelWidth}
-                  height={labelH}
-                  rx={2}
-                  fill="rgba(4,8,6,.82)"
-                  stroke="rgba(255,255,255,.07)"
-                  strokeWidth={1}
-                />
-                <text x={p.x} y={labelY} textAnchor="middle" fontSize={12} fill="#e7e1d1">
-                  {city.name}
-                </text>
+                {showLabels ? (
+                  <>
+                    <rect
+                      x={p.x - labelWidth / 2}
+                      y={labelY - labelH * 0.75}
+                      width={labelWidth}
+                      height={labelH}
+                      rx={2}
+                      fill="rgba(4,8,6,.82)"
+                      stroke="rgba(255,255,255,.07)"
+                      strokeWidth={1}
+                    />
+                    <text
+                      x={p.x}
+                      y={labelY}
+                      textAnchor="middle"
+                      fontSize={Math.max(8.5, Math.min(12, labelH * 0.78))}
+                      fill="#e7e1d1"
+                    >
+                      {city.name}
+                    </text>
+                  </>
+                ) : null}
               </g>
             )
           })}
@@ -432,10 +491,10 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
       <button
         type="button"
         className="map-reset"
-        title="回到山门（双击地图也可复位）"
+        title="显示全图（双击地图也可复位）"
         onClick={() => setCamera({ cx: -1, cy: -1, zoom: 1 })}
       >
-        复位
+        全图
       </button>
       <div className="map-hint">滚轮缩放 · 拖拽平移</div>
     </div>

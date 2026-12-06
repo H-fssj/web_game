@@ -1,17 +1,46 @@
-/** 出兵：把城里的修士与凡兵编成军团，按距离计算抵达回合 */
-import type { CityId, FactionId, GameState } from '../types'
-import { hexDistance } from '../hex'
+/**
+ * 出兵：把城里的修士与凡兵编成军团，按地形加权最短路计算抵达回合。
+ *
+ * v0.3 不再「直线飞行」：路径绕开山峰/湖泊/海渊，河流只能走渡口；
+ * 沼泽、荒漠、火山、雪原会在行军途中造成损耗。
+ */
+import type { CityId, FactionId, GameState, HexCoord, Legion } from '../types'
+import { canAttack } from '../diplomacy'
+import { findPath, pathHazardTiles, pathTerrainSummary } from '../pathfinding'
+import { TERRAINS } from '../data/terrain'
+import { terrainAtHex } from '../data/map'
 import { makeId } from '../state'
+import { chance, randInt } from '../rng'
 import { addLog } from './log'
 import { clearOfficialRefs } from './build'
 
-export const LEGION_SPEED = 2
+export const LEGION_SPEED = 6
 
-export function travelTurns(state: GameState, fromCityId: CityId, toCityId: CityId): number {
+export interface TravelInfo {
+  path: HexCoord[]
+  cost: number
+  turns: number
+  reachable: boolean
+  hazardTiles: number
+}
+
+export function travelInfo(state: GameState, fromCityId: CityId, toCityId: CityId): TravelInfo {
   const from = state.cities[fromCityId]
   const to = state.cities[toCityId]
-  if (!from || !to) return 1
-  return Math.max(1, Math.ceil(hexDistance(from.hex, to.hex) / LEGION_SPEED))
+  if (!from || !to) return { path: [], cost: Number.POSITIVE_INFINITY, turns: 0, reachable: false, hazardTiles: 0 }
+  const result = findPath(from.hex, to.hex)
+  return {
+    path: result.path,
+    cost: result.cost,
+    turns: result.turns,
+    reachable: result.reachable,
+    hazardTiles: pathHazardTiles(result.path),
+  }
+}
+
+export function travelTurns(state: GameState, fromCityId: CityId, toCityId: CityId): number {
+  const info = travelInfo(state, fromCityId, toCityId)
+  return info.reachable ? info.turns : 999
 }
 
 export interface DispatchResult {
@@ -37,6 +66,11 @@ export function dispatchLegion(
   if (charIds.length === 0 && militia < 50) return fail('至少需要一名修士或五十凡兵')
   if (militia < 0 || militia > from.garrison.militia) return fail('凡兵数量不合法')
 
+  if (to.id !== from.id && to.owner !== factionId) {
+    const check = canAttack(state, factionId, to.owner)
+    if (!check.ok) return fail(check.reason ?? '不可出征')
+  }
+
   const validChars = charIds.filter((id) => {
     const character = state.characters[id]
     return (
@@ -48,7 +82,8 @@ export function dispatchLegion(
   })
   if (validChars.length !== charIds.length) return fail('有修士不在城中')
 
-  const travel = travelTurns(state, fromCityId, toCityId)
+  const travel = travelInfo(state, fromCityId, toCityId)
+  if (!travel.reachable || travel.path.length === 0) return fail('两城之间没有可通行路线')
   const legionId = makeId(state, 'legion')
   state.legions[legionId] = {
     id: legionId,
@@ -58,7 +93,9 @@ export function dispatchLegion(
     charIds: validChars,
     militia,
     departTurn: state.turn,
-    arriveTurn: state.turn + travel,
+    arriveTurn: state.turn + travel.turns,
+    path: travel.path,
+    moveCost: travel.cost,
   }
   from.garrison.militia -= militia
   for (const id of validChars) {
@@ -72,6 +109,7 @@ export function dispatchLegion(
     .map((id) => state.characters[id]?.name)
     .filter((name): name is string => !!name)
   const troops = militia > 0 ? '、凡兵 ' + militia : ''
+  const terrains = pathTerrainSummary(travel.path)
   addLog(
     state,
     (state.factions[factionId]?.name ?? '势力') +
@@ -82,10 +120,53 @@ export function dispatchLegion(
       troops +
       '，进军 ' +
       to.name +
+      '，途经 ' +
+      (terrains.length > 0 ? terrains.join('、') : '平原') +
       '，预计 ' +
-      travel +
+      travel.turns +
       ' 回合后抵达。',
     'war',
   )
-  return { error: null, legionId, arriveTurn: state.turn + travel }
+  return { error: null, legionId, arriveTurn: state.turn + travel.turns }
+}
+
+/**
+ * 行军损耗：抵达前按路径上的危险地形扣凡兵、伤修士。
+ * 只结算一次，保证同一条路不会每回合重复扣。
+ */
+export function applyMarchAttrition(state: GameState, legion: Legion): string[] {
+  const messages: string[] = []
+  if (!legion.path || legion.path.length <= 1) return messages
+  let hazard = 0
+  for (const hex of legion.path) {
+    const terrain = TERRAINS[terrainAtHex(hex)]
+    hazard += terrain.hazard
+  }
+  if (hazard <= 0) return messages
+
+  const militiaLost = Math.min(
+    legion.militia,
+    Math.round(legion.militia * Math.min(0.25, hazard * 4) + randInt(state, 0, Math.max(0, Math.floor(hazard * 10)))),
+  )
+  if (militiaLost > 0) {
+    legion.militia -= militiaLost
+    messages.push('行军损耗：凡兵 −' + militiaLost)
+  }
+  const injureChance = Math.min(0.4, hazard * 3)
+  for (const charId of legion.charIds) {
+    const character = state.characters[charId]
+    if (!character) continue
+    if (chance(state, injureChance)) {
+      character.injuredUntilTurn = Math.max(character.injuredUntilTurn, state.turn + 1)
+      messages.push(character.name + ' 在途中负伤')
+    }
+  }
+  if (messages.length > 0) {
+    addLog(
+      state,
+      (state.factions[legion.factionId]?.name ?? '军团') + ' 穿越险地：' + messages.join('，') + '。',
+      'bad',
+    )
+  }
+  return messages
 }

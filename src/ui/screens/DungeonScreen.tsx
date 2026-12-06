@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { useGameStore } from '../../store/gameStore'
 import type { ExploreResult } from '../../core/sim/dungeon'
 import { charPower, dungeonPreview } from '../../core/selectors'
-import { DUNGEON_MAX_PARTY, DUNGEON_SEEDS } from '../../core/data/dungeons'
+import { DUNGEON_MAX_PARTY, DUNGEON_RANGE, DUNGEON_SEEDS } from '../../core/data/dungeons'
 import { charactersInCity } from '../../core/state'
 import { realmLabel } from '../../core/data/realms'
 import { fmtInt } from '../../core/format'
@@ -70,7 +70,7 @@ export function DungeonScreen({
   return (
     <Sheet
       title="秘境"
-      subtitle={city.name + ' · 秘境仅按直线距离判定，不受行军影响'}
+      subtitle={city.name + ' · 秘境按地形寻路代价判定，需 ≤' + DUNGEON_RANGE}
       onClose={closeModal}
       className="dungeon"
     >
@@ -115,7 +115,7 @@ export function DungeonScreen({
                   <span className="nm">{seed.name}</span>
                   <span className="own">{seed.tier} 阶</span>
                   <span className="pw">
-                    {info.reason ? info.reason : '难度 ' + fmtInt(info.difficulty) + ' · ' + info.distance + ' 格'}
+                    {info.reason ? info.reason : '难度 ' + fmtInt(info.difficulty) + ' · 路径 ' + info.distance + ' 格'}
                   </span>
                 </button>
               )
@@ -142,7 +142,14 @@ export function DungeonScreen({
               <div className="dungeon-facts">
                 <KV k="秘境阶数" v={dungeon.tier + ' 阶'} />
                 <KV k="难度" v={fmtInt(preview.difficulty)} />
-                <KV k="距离" v={preview.distance + ' 格 / 上限 6'} />
+                <KV
+                  k="距离"
+                  v={
+                    !Number.isFinite(preview.cost)
+                      ? '无路可达'
+                      : preview.distance + ' 格 / 代价 ' + Math.round(preview.cost) + '（上限 ' + DUNGEON_RANGE + '）'
+                  }
+                />
                 <KV
                   k="状态"
                   v={preview.reason ?? '可闯'}
@@ -210,6 +217,7 @@ export function DungeonScreen({
                         error: null,
                         success: !outcome.messages.join('；').includes('失利'),
                         message: outcome.messages.join('；'),
+                        materialId: null,
                         materialTier: 0,
                         materialAmount: 0,
                         stone: 0,

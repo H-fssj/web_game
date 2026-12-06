@@ -2,6 +2,7 @@
  * 开局状态构造与角色工厂。
  *
  * 这里只负责「从种子数据拼出一局游戏」，不含任何回合逻辑。
+ * v0.3：开局模式、8 势力、外交关系、联盟、25 城、具名材料都在这里落成。
  */
 import type {
   Character,
@@ -10,25 +11,29 @@ import type {
   CityId,
   CityOfficials,
   ComprehensionKey,
+  DiploOffer,
+  DiploPair,
   Faction,
   FactionId,
+  GameMode,
   GameState,
   RealmTier,
   RootKey,
   Stage,
   TraitKey,
 } from './types'
-import { FACTION_SEEDS, PLAYER_ID } from './data/factions'
-import { CITY_SEEDS, SITE_SEEDS, terrainAtHex } from './data/map'
+import { FACTION_SEEDS, INITIAL_WARS, PLAYER_ID, buildInitialRelations, relationKey } from './data/factions'
+import { CITY_SEEDS, SITE_SEEDS, regionAtHex, terrainAtHex } from './data/map'
 import { createDungeons } from './data/dungeons'
 import { CHARACTER_SEEDS } from './data/characters'
 import { COMPREHENSION_KEYS, COMPREHENSIONS, ROOTS, ROOT_KEYS, TRAITS, TRAIT_KEYS } from './data/attributes'
 import { randomName } from './data/names'
 import { CITY_LEVELS } from './data/cityLevels'
+import { DEFAULT_MODE, computeModeModifiers, modeName, normalizeMode } from './data/modes'
 import { pickWeighted, randInt } from './rng'
 
-export const SCHEMA_VERSION = 2
-export const MAX_TURNS = 150
+export const SCHEMA_VERSION = 3
+export const MAX_TURNS = 180
 
 /** 年号：天元 N 年 */
 export function yearOf(state: GameState): number {
@@ -116,17 +121,51 @@ export function createCharacter(state: GameState, opts: CreateCharacterOptions):
   return character
 }
 
-export function createInitialState(seedInput: number): GameState {
+function createDiplomacy(): Record<string, DiploPair> {
+  const relations = buildInitialRelations()
+  const diplomacy: Record<string, DiploPair> = {}
+  for (const [key, relation] of Object.entries(relations)) {
+    diplomacy[key] = { relation, status: 'peace', truceUntilTurn: 0, warStartTurn: 0 }
+  }
+  for (const [a, b] of INITIAL_WARS) {
+    const key = relationKey(a, b)
+    const pair = diplomacy[key]
+    if (!pair) continue
+    pair.status = 'war'
+    pair.warStartTurn = 1
+    pair.relation = Math.min(pair.relation, -30)
+  }
+  return diplomacy
+}
+
+function createOpeningOffers(): DiploOffer[] {
+  return [
+    {
+      id: 'doffer_xuantian',
+      fromFactionId: 'xuantian',
+      toFactionId: 'qingxuan',
+      kind: 'alliance',
+      createdTurn: 1,
+      expiresTurn: 8,
+      note: '玄天剑宗宗主苏清和遣使：北荒兽潮将至，愿与青玄宗结「青岚盟」，共守北境。',
+    },
+  ]
+}
+
+export function createInitialState(seedInput: number, modeInput?: GameMode): GameState {
   const seed = (seedInput >>> 0) || 1
+  const mode = normalizeMode(modeInput ?? DEFAULT_MODE)
+  const mods = computeModeModifiers(mode)
 
   const state: GameState = {
     schemaVersion: SCHEMA_VERSION,
     seed,
     rngState: seed,
     turn: 1,
-    maxTurns: MAX_TURNS,
+    maxTurns: mods.maxTurns,
     startYear: 1,
     playerId: PLAYER_ID,
+    mode,
     factions: {},
     cities: {},
     characters: {},
@@ -134,7 +173,10 @@ export function createInitialState(seedInput: number): GameState {
     sites: {},
     dungeons: createDungeons(),
     items: {},
-    autoBreakthrough: true,
+    diplomacy: createDiplomacy(),
+    alliances: {},
+    diplomacyOffers: [],
+    autoBreakthrough: mods.autoBreakthroughAllowed,
     offers: [],
     log: [],
     eventCounts: {},
@@ -150,19 +192,25 @@ export function createInitialState(seedInput: number): GameState {
       breakthroughsFailed: 0,
       dungeonsCleared: 0,
       itemsCrafted: 0,
+      alliancesFormed: 0,
+      electionsWon: 0,
+      peaceMade: 0,
+      materialsGathered: 0,
     },
   }
 
   for (const seedFaction of FACTION_SEEDS) {
+    const startMultiplier = seedFaction.isPlayer ? mods.playerStart : mods.aiStart
     const faction: Faction = {
       id: seedFaction.id,
       name: seedFaction.name,
       seal: seedFaction.seal,
       color: seedFaction.color,
       isPlayer: seedFaction.isPlayer,
+      disposition: seedFaction.disposition,
       resources: {
-        stone: seedFaction.stone,
-        food: seedFaction.food,
+        stone: Math.round(seedFaction.stone * startMultiplier),
+        food: Math.round(seedFaction.food * startMultiplier),
         materials: { ...seedFaction.materials },
         faith: 0,
         reputation: 30,
@@ -174,6 +222,7 @@ export function createInitialState(seedInput: number): GameState {
       alive: true,
       foundedYear: seedFaction.foundedYear,
       motto: seedFaction.motto,
+      bio: seedFaction.bio,
     }
     state.factions[faction.id] = faction
   }
@@ -199,6 +248,7 @@ export function createInitialState(seedInput: number): GameState {
       flavor: seedCity.flavor,
       isCapital: seedCity.isCapital ?? false,
       foundedYear: -200,
+      region: regionAtHex(seedCity.hex).name,
     }
     state.cities[city.id] = city
   }
@@ -251,6 +301,8 @@ export function createInitialState(seedInput: number): GameState {
     })
   }
 
+  state.diplomacyOffers = createOpeningOffers()
+
   const officialsByCity: Record<string, Partial<CityOfficials>> = {
     tianshu: { mayor: 'c_lingchen' },
     linjiang: { mayor: 'c_lingshuang', general: 'c_shenyan', sheriff: 'c_baizhi' },
@@ -261,6 +313,18 @@ export function createInitialState(seedInput: number): GameState {
     luoyan: { mayor: 'c_shigandang' },
     wanshou: { mayor: 'c_canglang' },
     cangwu: { mayor: 'c_tieyu' },
+    xuantian: { mayor: 'c_suqinghe' },
+    jianmen: { mayor: 'c_guchangfeng' },
+    baihong: { mayor: 'c_baihong' },
+    yaowang: { mayor: 'c_mingyi' },
+    baicao: { mayor: 'c_qingnang' },
+    youming: { mayor: 'c_youwujiu' },
+    wangchuan: { mayor: 'c_mengjiuyou' },
+    baiguling: { mayor: 'c_baigu' },
+    ziyou: { mayor: 'c_luxiaoyao' },
+    luoyun: { mayor: 'c_yeqingzhou' },
+    wushen: { mayor: 'c_yueji' },
+    guxi: { mayor: 'c_gutong' },
   }
   for (const [cityId, roles] of Object.entries(officialsByCity)) {
     const city = state.cities[cityId]
@@ -278,10 +342,36 @@ export function createInitialState(seedInput: number): GameState {
     }
   }
 
+  // 一城之力：玩家只剩山门，其余城池自立
+  if (mods.oneCityStart) {
+    const capital = Object.values(state.cities).find((city) => city.owner === PLAYER_ID && city.isCapital)
+    if (capital) {
+      for (const city of Object.values(state.cities)) {
+        if (city.owner !== PLAYER_ID || city.id === capital.id) continue
+        city.owner = null
+        city.loyalty = 40
+        city.queue = []
+        city.upgrade = null
+        city.officials = { mayor: null, general: null, sheriff: null }
+        city.garrison.militia = Math.max(80, Math.round(city.garrison.militia * 0.5))
+        city.buildings = {}
+        city.specialty = '自立 · 旧部'
+      }
+      for (const character of Object.values(state.characters)) {
+        if (character.factionId !== PLAYER_ID) continue
+        if (character.location.kind === 'city' && character.location.cityId !== capital.id) {
+          character.location = { kind: 'city', cityId: capital.id }
+        }
+      }
+    }
+  }
+
   const opening: Array<{ text: string; kind: 'info' | 'good' | 'bad' | 'war' | 'cult' }> = [
     { text: '天元元年 · 春。青玄宗山门大开，三峰弟子列于天枢峰下。', kind: 'info' },
-    { text: '赤霄阁在落霞城秘密传教，落霞城忠诚持续下降。', kind: 'bad' },
+    { text: '赤霄阁在落霞城秘密传教，落霞城忠诚持续下降；两宗已在东域商路交火。', kind: 'war' },
+    { text: '北荒玄天剑宗遣使入山；西漠药王谷、南疆巫族、散修盟皆在观望。', kind: 'info' },
     { text: '掌门凌沧溟闭关前留下一句话：东域要变天了。', kind: 'info' },
+    { text: '本局模式：' + modeName(mode) + '。', kind: 'info' },
   ]
   state.log = opening.map((entry, index) => ({
     id: index + 1,
@@ -310,4 +400,8 @@ export function charactersInCity(state: GameState, cityId: CityId): Character[] 
   return Object.values(state.characters).filter(
     (c) => c.location.kind === 'city' && c.location.cityId === cityId && c.factionId === city.owner,
   )
+}
+
+export function modeMaxTurns(mode: GameMode): number {
+  return computeModeModifiers(mode).maxTurns
 }

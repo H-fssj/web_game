@@ -1,7 +1,7 @@
 /** 地图面板：标题条 + 地图 + 指北针 + 图例 */
 import { useGameStore } from '../../store/gameStore'
 import { TERRAINS, TERRAIN_KEYS } from '../../core/data/terrain'
-import { MAP_NAME, REGION_NAME } from '../../core/data/map'
+import { MAP_NAME, REGION_NAME, regionAtHex } from '../../core/data/map'
 import { HexMap } from '../../render/HexMap'
 
 const SEASONS = ['春', '夏', '秋', '冬']
@@ -12,6 +12,7 @@ export function MapPane() {
   const selectCity = useGameStore((state) => state.selectCity)
   const openModal = useGameStore((state) => state.openModal)
   const selected = ui.selectedCityId ? game.cities[ui.selectedCityId] : null
+  const selectedRegion = selected ? regionAtHex(selected.hex).name : null
   const season = SEASONS[(game.turn - 1) % 4]
 
   /** 己方城池直接进入城池面板；非己方只选中，右栏给敌情与出征入口 */
@@ -30,7 +31,7 @@ export function MapPane() {
       <div className="maphead">
         <span className="name">{MAP_NAME}</span>
         <span className="meta">
-          {REGION_NAME} · {selected ? '坐标 ' + selected.hex.c + ',' + selected.hex.r : '未选中'}
+          {REGION_NAME} · {selected ? selectedRegion + ' · 坐标 ' + selected.hex.c + ',' + selected.hex.r : '未选中'}
         </span>
         <span className="season">灵气 浓郁 · {season}风</span>
       </div>
@@ -50,7 +51,7 @@ export function MapPane() {
 
       <div className="map-legend">
         {TERRAIN_KEYS.map((key) => (
-          <span key={key}>
+          <span key={key} title={TERRAINS[key].desc}>
             <i style={{ background: TERRAINS[key].legend }} />
             {TERRAINS[key].name}
           </span>

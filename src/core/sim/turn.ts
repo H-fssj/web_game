@@ -1,4 +1,4 @@
-/** 回合推进：抵达 → 城池扩建 → 建造 → 经济 → 修行 → 自动突破 → AI → 事件 → 胜负 */
+/** 回合推进：抵达 → 扩建 → 建造 → 经济 → 修行 → 自动突破 → 外交 → AI → 事件 → 妖潮 → 胜负 */
 import type { GameState } from '../types'
 import { addLog } from './log'
 import { advanceConstruction } from './build'
@@ -7,7 +7,10 @@ import { settleEconomy } from './economy'
 import { advanceCultivation, autoBreakthrough, tickBuffs } from './cultivation'
 import { resolveArrivals } from './combat'
 import { runAiFaction } from './ai'
-import { rollRandomEvent } from './events'
+import { rollRandomEvent, triggerBeastTide } from './events'
+import { runDiplomacyTurn } from './diplomacy'
+import { allianceOf } from '../diplomacy'
+import { modeModifiers, victoryProgress } from '../selectors'
 
 export interface TurnReport {
   messages: string[]
@@ -21,6 +24,19 @@ function refreshFactionStatus(state: GameState): void {
     if (faction.alive && !alive) {
       faction.alive = false
       addLog(state, faction.name + ' 失去最后一座城池，宗庙倾覆。', 'bad')
+      // 灭亡的势力退出联盟；若是盟主，立即重选
+      const alliance = allianceOf(state, faction.id)
+      if (alliance) {
+        alliance.members = alliance.members.filter((id) => id !== faction.id)
+        delete alliance.campaignBonus[faction.id]
+        if (alliance.leaderId === faction.id) {
+          if (alliance.members.length > 0) {
+            addLog(state, '「' + alliance.name + '」盟主陨落，诸家重新推举。', 'war')
+          } else {
+            delete state.alliances[alliance.id]
+          }
+        }
+      }
     } else if (!faction.alive && alive) {
       faction.alive = true
     }
@@ -31,12 +47,30 @@ function checkVictory(state: GameState): void {
   if (state.status !== 'playing') return
   const all = Object.values(state.cities)
   const owned = all.filter((city) => city.owner === state.playerId).length
+  const progress = victoryProgress(state)
+  const mods = modeModifiers(state)
+
   if (owned === all.length) {
     state.status = 'won'
-    state.ending = '一统东域 · 霸业达成'
-    addLog(state, '青岚大陆尽归青玄宗，东域一统。', 'good')
+    state.ending = '一统六域 · 霸业达成'
+    addLog(state, '青岚大陆尽归青玄宗，六域一统。', 'good')
     return
   }
+
+  if (
+    mods.allianceVictory &&
+    progress.hegemony.enabled &&
+    progress.hegemony.leader &&
+    progress.hegemony.current === progress.hegemony.total &&
+    progress.hegemony.playerShare >= 0.5
+  ) {
+    const alliance = allianceOf(state, state.playerId)
+    state.status = 'won'
+    state.ending = '盟主共主 · ' + (alliance?.name ?? '盟约') + '定鼎六域'
+    addLog(state, '「' + (alliance?.name ?? '盟约') + '」尽取六域，青玄宗以盟主之位共主天下。', 'good')
+    return
+  }
+
   if (owned === 0) {
     state.status = 'lost'
     state.ending = '山门倾覆'
@@ -45,8 +79,8 @@ function checkVictory(state: GameState): void {
   }
   if (state.turn > state.maxTurns) {
     state.status = 'lost'
-    state.ending = '百五十年期满 · 天下未定'
-    addLog(state, '百五十年期满，东域仍未一统。', 'bad')
+    state.ending = state.maxTurns + ' 年期满 · 天下未定'
+    addLog(state, state.maxTurns + ' 年期满，六域仍未一统。', 'bad')
   }
 }
 
@@ -64,12 +98,18 @@ export function endTurn(state: GameState): TurnReport {
   messages.push(...autoBreakthrough(state, state.playerId))
   tickBuffs(state)
 
+  messages.push(...runDiplomacyTurn(state))
+
   for (const faction of Object.values(state.factions)) {
     if (!faction.alive || !faction.ai) continue
     runAiFaction(state, faction.id)
   }
 
-  rollRandomEvent(state)
+  const eventTitle = rollRandomEvent(state)
+  if (eventTitle) messages.push('事件：' + eventTitle)
+  const tide = triggerBeastTide(state)
+  if (tide) messages.push(tide)
+
   refreshFactionStatus(state)
   checkVictory(state)
 

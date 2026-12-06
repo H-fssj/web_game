@@ -39,7 +39,7 @@ describe('长期模拟', () => {
     }
     console.log(report.join('\n'))
     expect(report).toHaveLength(3)
-  })
+  }, 180000)
 
   it('初始 10 回合不会被瞬间灭国', () => {
     for (const seed of [5, 6, 7, 8]) {

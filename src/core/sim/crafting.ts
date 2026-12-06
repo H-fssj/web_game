@@ -1,8 +1,24 @@
 /** 炼丹、炼器、装备、丹药服用、坊市收购材料 */
-import type { Character, City, EquipSlot, FactionId, GameState, Item, ItemQuality } from '../types'
-import { QUALITY_WEIGHTS, materialName, materialPrice, qualityName, recipeOf } from '../data/items'
+import type { Character, City, EquipSlot, FactionId, GameState, Item, ItemQuality, MaterialId } from '../types'
+import { QUALITY_WEIGHTS, qualityName, recipeOf } from '../data/items'
+import {
+  consumeRequirements,
+  countRequirement,
+  materialDef,
+  sellPriceOf,
+} from '../data/materials'
 import { stageExpNeed } from '../data/realms'
-import { craftOption, itemDisplayName, itemEffectOf, itemOf, marketLevel } from '../selectors'
+import {
+  craftOption,
+  itemDisplayName,
+  itemEffectOf,
+  itemOf,
+  marketBuyCap,
+  marketLevel,
+  materialBuyPrice,
+  materialSellPrice,
+  modeModifiers,
+} from '../selectors'
 import { makeId } from '../state'
 import { pickWeighted } from '../rng'
 import { fmtInt } from '../format'
@@ -31,15 +47,14 @@ export function craftItem(
   if (!faction) return fail('势力不存在')
   const recipe = option.recipe
   if (faction.resources.stone < recipe.stone) return fail('灵石不足')
-  for (const [tier, need] of Object.entries(recipe.materials)) {
-    if ((faction.resources.materials[Number(tier)] ?? 0) < need) return fail(materialName(Number(tier)) + '不足')
+  for (const req of recipe.materials) {
+    if (countRequirement(faction.resources.materials, req) < req.count) {
+      return fail(req.tier + ' 阶' + (req.kind ? '材料' : '材料') + '不足')
+    }
   }
+  if (!consumeRequirements(faction.resources.materials, recipe.materials)) return fail('材料不足')
 
   faction.resources.stone -= recipe.stone
-  for (const [tier, need] of Object.entries(recipe.materials)) {
-    const key = Number(tier)
-    faction.resources.materials[key] = (faction.resources.materials[key] ?? 0) - need
-  }
 
   const weights = QUALITY_WEIGHTS[Math.min(3, option.buildingLevel)] ?? QUALITY_WEIGHTS[1]
   const quality = pickWeighted(
@@ -152,25 +167,61 @@ export function usePill(
   return null
 }
 
-/** 坊市收购材料：集市 ≥1 级，按阶定价 */
+/** 坊市收购：集市 ≥1 级，按集市等级开放可买阶数，价格受难度/商路条件影响 */
 export function buyMaterial(
   state: GameState,
   factionId: FactionId,
-  tier: number,
+  materialId: MaterialId,
   amount: number,
 ): string | null {
   if (!Number.isInteger(amount) || amount <= 0 || amount > 99) return '数量不合法'
-  const price = materialPrice(tier)
-  if (price <= 0) return '没有这一阶材料'
-  if (marketLevel(state, factionId) < 1) return '需要至少一座集市（Lv.1）'
+  const def = materialDef(materialId)
+  if (!def) return '没有这种材料'
+  const level = marketLevel(state, factionId)
+  if (level < 1) return '需要至少一座集市（Lv.1）'
+  const cap = marketBuyCap(state, factionId)
+  if (def.tier > cap) return '集市等级不足（当前只能买 ' + cap + ' 阶及以下）'
   const faction = state.factions[factionId]
   if (!faction) return '势力不存在'
+  const price = materialBuyPrice(state, materialId)
   const total = price * amount
   if (faction.resources.stone < total) return '灵石不足，需要 ' + fmtInt(total)
   faction.resources.stone -= total
-  faction.resources.materials[tier] = (faction.resources.materials[tier] ?? 0) + amount
-  addLog(state, '坊市购入 ' + materialName(tier) + ' ' + amount + ' 份，耗灵石 ' + fmtInt(total) + '。', 'info')
+  faction.resources.materials[materialId] = (faction.resources.materials[materialId] ?? 0) + amount
+  addLog(state, '坊市购入 ' + def.name + ' ' + amount + ' 份，耗灵石 ' + fmtInt(total) + '。', 'info')
   return null
+}
+
+/** 坊市出售：按买入价的 55% 回收，集市 ≥1 级可用 */
+export function sellMaterial(
+  state: GameState,
+  factionId: FactionId,
+  materialId: MaterialId,
+  amount: number,
+): string | null {
+  if (!Number.isInteger(amount) || amount <= 0 || amount > 99) return '数量不合法'
+  const def = materialDef(materialId)
+  if (!def) return '没有这种材料'
+  if (marketLevel(state, factionId) < 1) return '需要至少一座集市（Lv.1）'
+  const faction = state.factions[factionId]
+  if (!faction) return '势力不存在'
+  const have = faction.resources.materials[materialId] ?? 0
+  if (have < amount) return '库存不足'
+  const total = materialSellPrice(state, materialId) * amount
+  faction.resources.materials[materialId] = have - amount
+  faction.resources.stone += total
+  addLog(state, '坊市售出 ' + def.name + ' ' + amount + ' 份，得灵石 ' + fmtInt(total) + '。', 'info')
+  return null
+}
+
+/** 兼容旧接口：按「阶」估算价格（仓库面板用） */
+export function materialPriceAt(state: GameState, materialId: MaterialId): { buy: number; sell: number } {
+  const def = materialDef(materialId)
+  if (!def) return { buy: 0, sell: 0 }
+  return {
+    buy: materialBuyPrice(state, materialId),
+    sell: sellPriceOf(def, modeModifiers(state).priceMultiplier),
+  }
 }
 
 export function qualityLabel(quality: ItemQuality): string {

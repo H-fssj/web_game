@@ -18,6 +18,8 @@ import type {
   Item,
   ItemEffect,
   Legion,
+  MaterialId,
+  MaterialRequirement,
   OfficialRole,
   ResourceSite,
 } from './types'
@@ -41,8 +43,50 @@ import { COMPREHENSIONS, ROOTS, sumTraitEffects } from './data/attributes'
 import { TERRAINS } from './data/terrain'
 import { DUNGEON_COOLDOWN, DUNGEON_MAX_PARTY, DUNGEON_RANGE, dungeonDifficulty } from './data/dungeons'
 import { itemEffectAt, recipeOf, type RecipeDef } from './data/items'
+import { computeModeModifiers, type ModeModifiers } from './data/modes'
+import {
+  MATERIALS,
+  countRequirement,
+  materialDef,
+  marketTierCap,
+  sellPriceOf,
+  tierTotals,
+} from './data/materials'
 import { charactersInCity } from './state'
 import { hexDistance } from './hex'
+import { findPath } from './pathfinding'
+import { allianceOf, areAllied, diploPair, relationOf } from './diplomacy'
+
+/* ------------------------------------------------------------------ */
+/* 开局模式                                                            */
+/* ------------------------------------------------------------------ */
+
+/** 本局所有难度 / 特殊条件修正。经济、修行、战力、突破、事件、AI 都从这里取。 */
+export function modeModifiers(state: GameState): ModeModifiers {
+  return computeModeModifiers(state.mode)
+}
+
+export function factionIncomeMultiplier(state: GameState, factionId: FactionId | null): number {
+  if (!factionId) return 1
+  const mods = modeModifiers(state)
+  return factionId === state.playerId ? mods.playerIncome : mods.aiIncome
+}
+
+export function factionCultMultiplier(state: GameState, factionId: FactionId | null): number {
+  if (!factionId) return 1
+  const mods = modeModifiers(state)
+  return factionId === state.playerId ? mods.playerCult : mods.aiCult
+}
+
+export function factionPowerMultiplier(state: GameState, factionId: FactionId | null): number {
+  if (!factionId) return 1
+  const mods = modeModifiers(state)
+  return factionId === state.playerId ? mods.playerPower : mods.aiPower
+}
+
+export function factionAggressionMultiplier(state: GameState): number {
+  return modeModifiers(state).aiAggression
+}
 
 /* ------------------------------------------------------------------ */
 /* 建筑汇总                                                            */
@@ -53,6 +97,7 @@ export interface BuildingTotals {
   taxPct: number
   popCapPct: number
   storagePct: number
+  materialPct: number
   detectFlat: number
   defenseFlat: number
   defensePct: number
@@ -69,6 +114,7 @@ export function cityBuildingTotals(city: City): BuildingTotals {
     taxPct: 0,
     popCapPct: 0,
     storagePct: 0,
+    materialPct: 0,
     detectFlat: 0,
     defenseFlat: 0,
     defensePct: 0,
@@ -87,6 +133,7 @@ export function cityBuildingTotals(city: City): BuildingTotals {
     totals.taxPct += effect.taxPct ?? 0
     totals.popCapPct += effect.popCapPct ?? 0
     totals.storagePct += effect.storagePct ?? 0
+    totals.materialPct += effect.materialPct ?? 0
     totals.detectFlat += effect.detectFlat ?? 0
     totals.defenseFlat += effect.defenseFlat ?? 0
     totals.defensePct += effect.defensePct ?? 0
@@ -103,29 +150,57 @@ export function cityBuildingTotals(city: City): BuildingTotals {
 /* 资源点                                                              */
 /* ------------------------------------------------------------------ */
 
-const SITE_STONE_BY_TIER = [0, 30, 90, 270, 810, 2430]
+const SITE_STONE_BY_TIER = [0, 45, 120, 320, 850, 2100]
+
+const SITE_TO_MATERIAL_KIND: Record<string, 'herb' | 'ore' | 'beast' | 'jade' | 'relic'> = {
+  herb: 'herb',
+  vein: 'ore',
+  beast: 'beast',
+  jade: 'jade',
+  relic: 'relic',
+}
+
+/** 资源点对应的具名材料 ID，例如 herb + 3 → h3（九叶灵芝） */
+export function siteMaterialId(site: Pick<ResourceSite, 'kind' | 'tier'>): MaterialId | null {
+  const kind = SITE_TO_MATERIAL_KIND[site.kind]
+  if (!kind) return null
+  const id = kind.charAt(0) + site.tier
+  return MATERIALS[id] ? id : null
+}
 
 export interface SiteYield {
   stone: number
+  materialId: MaterialId | null
   materialTier: number
+  /** 未受库房加成的基础份数 */
   materialAmount: number
 }
 
 export function siteYield(site: ResourceSite): SiteYield {
   if (site.kind === 'vein') {
-    return { stone: SITE_STONE_BY_TIER[site.tier] ?? 0, materialTier: 0, materialAmount: 0 }
+    return {
+      stone: SITE_STONE_BY_TIER[site.tier] ?? 0,
+      materialId: siteMaterialId(site),
+      materialTier: site.tier,
+      materialAmount: 1,
+    }
   }
-  return { stone: 10 * site.tier, materialTier: Math.min(site.tier, 5), materialAmount: 1 }
+  return {
+    stone: 12 * site.tier,
+    materialId: siteMaterialId(site),
+    materialTier: site.tier,
+    materialAmount: 1,
+  }
 }
 
-/** 资源点归属：3 格内最近的自有城池；没有则无主 */
+/** 资源点归属：4 格内最近的自有城池；没有则无主 */
 export function siteOwner(state: GameState, site: ResourceSite): CityId | null {
   let bestId: CityId | null = null
   let bestDistance = Number.POSITIVE_INFINITY
   for (const city of Object.values(state.cities)) {
     if (!city.owner) continue
     const distance = hexDistance(city.hex, site.hex)
-    if (distance > 3) continue
+    if (distance > 4) continue
     if (distance < bestDistance) {
       bestDistance = distance
       bestId = city.id
@@ -206,9 +281,10 @@ export function characterBonuses(state: GameState, character: Character): Charac
   return total
 }
 
-/** 有效寿元上限（境界基础 + 丹药/装备） */
+/** 有效寿元上限（境界基础 + 丹药/装备，再乘难度/条件系数） */
 export function charLifespan(state: GameState, character: Character): number {
-  return REALMS[character.realm].lifespan + characterBonuses(state, character).lifespan
+  const base = REALMS[character.realm].lifespan + characterBonuses(state, character).lifespan
+  return Math.round(base * modeModifiers(state).lifespanMultiplier)
 }
 
 export function charPower(state: GameState, character: Character): number {
@@ -224,7 +300,8 @@ export function charPower(state: GameState, character: Character): number {
         STAGE_POWER_MULT[character.stage] *
         (1 + (root.powerPct ?? 0)) *
         (1 + traits.powerPct + bonuses.powerPct) *
-        injury,
+        injury *
+        factionPowerMultiplier(state, character.factionId),
     ),
   )
 }
@@ -260,9 +337,10 @@ export function cultivationPreview(state: GameState, character: Character): Cult
     { label: '法宝/丹药', pct: bonuses.cultPct },
   ]
   const multiplier = 1 + (root.cultPct ?? 0) + (comprehension.cultPct ?? 0) + traits.cultPct + cityBonus + bonuses.cultPct
+  const modeCult = factionCultMultiplier(state, character.factionId)
   const need = stageExpNeed(character.realm, character.stage)
   return {
-    rate: Math.max(1, Math.round(realm.baseSpeed * multiplier)),
+    rate: Math.max(1, Math.round(realm.baseSpeed * multiplier * modeCult)),
     need,
     exp: Math.round(character.exp),
     progress: need > 0 ? Math.min(1, character.exp / need) : 1,
@@ -316,7 +394,8 @@ export function breakthroughPreview(state: GameState, character: Character): Bre
     : character.realm * 100
   const materialTier = crossingRealm ? BREAKTHROUGH_MATERIAL_TIER[targetRealm as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9] : 0
   const materialCount = crossingRealm ? breakthroughMaterialCount(targetRealm as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9) : 0
-  const materialHave = materialTier > 0 ? faction?.resources.materials[materialTier] ?? 0 : 0
+  const materialTotals = faction ? tierTotals(faction.resources.materials) : {}
+  const materialHave = materialTier > 0 ? materialTotals[materialTier] ?? 0 : 0
 
   const traits = sumTraitEffects(character.traits)
   const root = ROOTS[character.root]
@@ -333,12 +412,14 @@ export function breakthroughPreview(state: GameState, character: Character): Bre
   ]
   if (guardian) factors.push({ label: '护法 · ' + guardian.name, value: 5 })
   if (bonuses.breakBonus !== 0) factors.push({ label: '法宝/丹药', value: bonuses.breakBonus })
+  const modeBreak = character.factionId === state.playerId ? modeModifiers(state).breakthroughBonus : 0
+  if (modeBreak !== 0) factors.push({ label: '难度/条件', value: modeBreak })
 
   const raw = factors.reduce((sum, factor) => sum + factor.value, 0)
   const chance = Math.min(0.95, Math.max(0.01, raw / 100))
 
   let blocked: string | null = null
-  if (noTarget) blocked = '已至 v0.2 修行上限（渡劫圆满）'
+  if (noTarget) blocked = '已至 v0.3 修行上限（渡劫圆满）'
   else if (character.location.kind !== 'city') blocked = '行军途中不可突破'
   else if (character.injuredUntilTurn > state.turn) blocked = '伤势未愈，无法引动天劫'
   else if (character.exp < stageExpNeed(character.realm, character.stage)) blocked = '修为尚未圆满'
@@ -422,6 +503,7 @@ export interface CityEconomy {
   defense: number
   defensePct: number
   cultPct: number
+  materialPct: number
   storageCap: number
 }
 
@@ -429,19 +511,24 @@ export function cityEconomy(state: GameState, city: City): CityEconomy {
   const level = CITY_LEVELS[city.level]
   const totals = cityBuildingTotals(city)
   const terrain = TERRAINS[city.terrain]
+  const incomeMult = factionIncomeMultiplier(state, city.owner)
   const popCap = level.popCap * (1 + totals.popCapPct)
 
-  const foodProduced = city.population * 0.03 * (1 + terrain.foodPct + totals.foodPct)
+  const foodProduced = city.population * 0.03 * (1 + terrain.foodPct + totals.foodPct) * incomeMult
   const foodConsumed = city.population * 0.025 + city.garrison.militia * 0.0025
   const foodNet = foodProduced - foodConsumed
 
   const loyaltyFactor = 0.5 + 0.5 * (city.loyalty / 100)
-  const tax = Math.max(0, city.population * 0.1 * city.taxRate * (1 + totals.taxPct) * loyaltyFactor)
+  const tax = Math.max(
+    0,
+    city.population * 0.1 * city.taxRate * (1 + totals.taxPct) * loyaltyFactor * incomeMult,
+  )
 
   let siteStone = 0
   for (const site of Object.values(state.sites)) {
     if (siteOwner(state, site) === city.id) siteStone += siteYield(site).stone
   }
+  siteStone += terrain.stoneFlat
 
   const garrison = charactersInCity(state, city.id)
   let charOutput = 0
@@ -450,6 +537,8 @@ export function cityEconomy(state: GameState, city: City): CityEconomy {
     charOutput += REALMS[character.realm].stonePerYear
     upkeep += REALMS[character.realm].upkeep + character.realm * 2
   }
+  charOutput *= incomeMult
+  siteStone *= incomeMult
 
   const detectRate = Math.max(0, city.population * 0.000004 + totals.detectFlat)
   const general = city.officials.general ? state.characters[city.officials.general] : null
@@ -462,15 +551,16 @@ export function cityEconomy(state: GameState, city: City): CityEconomy {
     foodConsumed,
     foodNet,
     tax,
-    stoneFlat: totals.stoneFlat,
+    stoneFlat: totals.stoneFlat * incomeMult,
     siteStone,
     charOutput,
     upkeep,
-    netStone: tax + totals.stoneFlat + siteStone + charOutput - upkeep,
+    netStone: tax + totals.stoneFlat * incomeMult + siteStone + charOutput - upkeep,
     detectRate,
     defense: level.defense + totals.defenseFlat,
-    defensePct: totals.defensePct + generalBonus,
+    defensePct: totals.defensePct + generalBonus + terrain.defensePct,
     cultPct: terrain.cultPct + totals.cultPct,
+    materialPct: totals.materialPct,
     storageCap: popCap * 0.04 * (1 + totals.storagePct),
   }
 }
@@ -547,17 +637,32 @@ export function factionSummary(state: GameState, factionId: FactionId): FactionS
 
 export interface VictoryProgress {
   conquest: { current: number; total: number }
-  nine: { current: number; target: number }
-  demonic: { current: number; target: number }
+  /** 盟主共主：玩家为盟主、联盟控制全部城池、且玩家城池 ≥ 联盟一半 */
+  hegemony: {
+    current: number
+    total: number
+    leader: boolean
+    playerShare: number
+    enabled: boolean
+  }
 }
 
 export function victoryProgress(state: GameState): VictoryProgress {
-  const totalCities = Object.keys(state.cities).length
-  const owned = Object.values(state.cities).filter((city) => city.owner === state.playerId).length
+  const all = Object.values(state.cities)
+  const totalCities = all.length
+  const owned = all.filter((city) => city.owner === state.playerId).length
+  const alliance = allianceOf(state, state.playerId)
+  const members = alliance ? alliance.members : [state.playerId]
+  const allianceCities = all.filter((city) => city.owner && members.includes(city.owner)).length
   return {
     conquest: { current: owned, total: totalCities },
-    nine: { current: 0, target: 9 },
-    demonic: { current: 0, target: 3 },
+    hegemony: {
+      current: allianceCities,
+      total: totalCities,
+      leader: !!alliance && alliance.leaderId === state.playerId,
+      playerShare: allianceCities > 0 ? owned / allianceCities : 0,
+      enabled: modeModifiers(state).allianceVictory,
+    },
   }
 }
 
@@ -656,7 +761,7 @@ export interface CraftOption {
   recipe: RecipeDef
   buildingKey: 'alchemy' | 'forge'
   buildingLevel: number
-  missing: Array<{ tier: number; need: number; have: number }>
+  missing: Array<{ tier: number; kind?: MaterialRequirement['kind']; need: number; have: number }>
   reason: string | null
 }
 
@@ -665,11 +770,12 @@ export function craftOption(state: GameState, city: City, recipeKey: string): Cr
   if (!recipe) return null
   const buildingLevel = city.buildings[recipe.building] ?? 0
   const faction = city.owner ? state.factions[city.owner] : null
-  const missing: Array<{ tier: number; need: number; have: number }> = []
-  for (const [tier, need] of Object.entries(recipe.materials)) {
-    const key = Number(tier)
-    const have = faction?.resources.materials[key] ?? 0
-    if (have < need) missing.push({ tier: key, need, have })
+  const missing: CraftOption['missing'] = []
+  if (faction) {
+    for (const req of recipe.materials) {
+      const have = countRequirement(faction.resources.materials, req)
+      if (have < req.count) missing.push({ tier: req.tier, kind: req.kind, need: req.count, have })
+    }
   }
   let reason: string | null = null
   if (!faction) reason = '不是你的城池'
@@ -696,7 +802,10 @@ export function marketLevel(state: GameState, factionId: FactionId): number {
 
 export interface DungeonPreview {
   dungeon: Dungeon
+  /** 路径格数（不含起点） */
   distance: number
+  /** 路径地形代价（移动点） */
+  cost: number
   inRange: boolean
   cooldownRemaining: number
   difficulty: number
@@ -704,15 +813,19 @@ export interface DungeonPreview {
 }
 
 export function dungeonPreview(state: GameState, dungeon: Dungeon, city: City): DungeonPreview {
-  const distance = hexDistance(city.hex, dungeon.hex)
-  const inRange = distance <= DUNGEON_RANGE
+  const path = findPath(city.hex, dungeon.hex)
+  const distance = Math.max(0, path.path.length - 1)
+  const cost = path.cost
+  const inRange = path.reachable && cost <= DUNGEON_RANGE
   const cooldownRemaining = Math.max(0, dungeon.cooldownUntilTurn - state.turn)
   let reason: string | null = null
-  if (cooldownRemaining > 0) reason = '秘境躁动，还需 ' + cooldownRemaining + ' 回合'
-  else if (!inRange) reason = '太远（需 ' + DUNGEON_RANGE + ' 格内）'
+  if (!path.reachable) reason = '无路可达'
+  else if (cooldownRemaining > 0) reason = '秘境躁动，还需 ' + cooldownRemaining + ' 回合'
+  else if (!inRange) reason = '太远（需路径代价 ≤' + DUNGEON_RANGE + '）'
   return {
     dungeon,
     distance,
+    cost,
     inRange,
     cooldownRemaining,
     difficulty: dungeonDifficulty(dungeon.tier),
@@ -787,4 +900,132 @@ export function factionName(state: GameState, factionId: FactionId | null): stri
 export function factionColor(state: GameState, factionId: FactionId | null): string {
   if (!factionId) return '#8b948c'
   return state.factions[factionId]?.color ?? '#8b948c'
+}
+
+/* ------------------------------------------------------------------ */
+/* 材料仓库与坊市                                                      */
+/* ------------------------------------------------------------------ */
+
+export interface MaterialRow {
+  id: MaterialId
+  name: string
+  tier: number
+  kind: string
+  amount: number
+  value: number
+  buyPrice: number
+  sellPrice: number
+  desc: string
+  sources: string[]
+  /** 本势力集市能否买到这一阶 */
+  marketOpen: boolean
+}
+
+export function materialBuyPrice(state: GameState, materialId: MaterialId): number {
+  const def = materialDef(materialId)
+  if (!def) return 0
+  return Math.round(def.value * modeModifiers(state).priceMultiplier)
+}
+
+export function materialSellPrice(state: GameState, materialId: MaterialId): number {
+  const def = materialDef(materialId)
+  if (!def) return 0
+  return sellPriceOf(def, modeModifiers(state).priceMultiplier)
+}
+
+export function marketBuyCap(state: GameState, factionId: FactionId): number {
+  return marketTierCap(marketLevel(state, factionId))
+}
+
+/** 仓库面板的完整行数据：全部 25 种材料 + 持有量 + 买卖价 */
+export function materialRows(state: GameState, factionId: FactionId): MaterialRow[] {
+  const faction = state.factions[factionId]
+  const cap = marketBuyCap(state, factionId)
+  const rows: MaterialRow[] = []
+  for (const def of Object.values(MATERIALS)) {
+    rows.push({
+      id: def.id,
+      name: def.name,
+      tier: def.tier,
+      kind: def.kind,
+      amount: faction?.resources.materials[def.id] ?? 0,
+      value: def.value,
+      buyPrice: materialBuyPrice(state, def.id),
+      sellPrice: materialSellPrice(state, def.id),
+      desc: def.desc,
+      sources: def.sources,
+      marketOpen: def.tier <= cap,
+    })
+  }
+  return rows.sort(
+    (a, b) =>
+      Number(b.amount > 0) - Number(a.amount > 0) ||
+      b.tier - a.tier ||
+      a.kind.localeCompare(b.kind) ||
+      a.name.localeCompare(b.name),
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* 外交标签                                                            */
+/* ------------------------------------------------------------------ */
+
+export type FactionStance = 'alliance' | 'war' | 'friendly' | 'neutral' | 'hostile'
+
+export function factionStance(state: GameState, factionId: FactionId): FactionStance {
+  if (areAllied(state, state.playerId, factionId)) return 'alliance'
+  if (diploPair(state, state.playerId, factionId).status === 'war') return 'war'
+  const relation = relationOf(state, state.playerId, factionId)
+  if (relation >= 30) return 'friendly'
+  if (relation <= -30) return 'hostile'
+  return 'neutral'
+}
+
+export function stanceName(stance: FactionStance): string {
+  if (stance === 'alliance') return '盟友'
+  if (stance === 'war') return '交战'
+  if (stance === 'friendly') return '友好'
+  if (stance === 'hostile') return '敌对'
+  return '中立'
+}
+
+export function relationLabel(relation: number): string {
+  if (relation >= 60) return '亲密'
+  if (relation >= 30) return '友好'
+  if (relation > -30) return '中立'
+  if (relation > -60) return '冷淡'
+  return '敌对'
+}
+
+/** 玩家所有势力的外交概览，按「盟友 → 交战 → 关系」排序 */
+export function diplomacyRows(state: GameState): Array<{
+  factionId: FactionId
+  name: string
+  color: string
+  stance: FactionStance
+  relation: number
+  cities: number
+  power: number
+  alive: boolean
+}> {
+  const rows = Object.values(state.factions)
+    .filter((faction) => faction.id !== state.playerId)
+    .map((faction) => {
+      const cities = Object.values(state.cities).filter((city) => city.owner === faction.id).length
+      const power = Object.values(state.characters)
+        .filter((character) => character.factionId === faction.id)
+        .reduce((sum, character) => sum + charPower(state, character), 0)
+      return {
+        factionId: faction.id,
+        name: faction.name,
+        color: faction.color,
+        stance: factionStance(state, faction.id),
+        relation: relationOf(state, state.playerId, faction.id),
+        cities,
+        power,
+        alive: faction.alive,
+      }
+    })
+  const order: Record<FactionStance, number> = { alliance: 0, war: 1, friendly: 2, neutral: 3, hostile: 4 }
+  return rows.sort((a, b) => order[a.stance] - order[b.stance] || b.relation - a.relation)
 }

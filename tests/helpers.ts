@@ -1,9 +1,13 @@
 import { createInitialState } from '@/core/state'
 import { nextFloat } from '@/core/rng'
-import type { GameState } from '@/core/types'
+import type { GameMode, GameState } from '@/core/types'
 
 export function newGame(seed = 20260101): GameState {
   return createInitialState(seed)
+}
+
+export function newGameWithMode(seed: number, mode: GameMode): GameState {
+  return createInitialState(seed, mode)
 }
 
 /** 找到下一个随机数满足条件的 rngState，用于把随机战斗变成确定断言 */

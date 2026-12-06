@@ -4,6 +4,7 @@ import { useGameStore } from '../../store/gameStore'
 import { serializeSave, deserializeSave } from '../../core/save'
 import { downloadText, pickFile } from '../../lib/storage'
 import { yearOf } from '../../core/state'
+import { modeName } from '../../core/data/modes'
 import { fmtInt } from '../../core/format'
 import { Btn, Sheet } from '../components/Controls'
 
@@ -11,7 +12,7 @@ export function MenuScreen() {
   const game = useGameStore((state) => state.game)
   const closeModal = useGameStore((state) => state.closeModal)
   const openModal = useGameStore((state) => state.openModal)
-  const newGame = useGameStore((state) => state.newGame)
+  const openStartScreen = useGameStore((state) => state.openStartScreen)
   const replaceGame = useGameStore((state) => state.replaceGame)
   const notify = useGameStore((state) => state.notify)
   const dispatch = useGameStore((state) => state.dispatch)
@@ -55,9 +56,16 @@ export function MenuScreen() {
         <button type="button" className="menu-row" onClick={() => openModal({ kind: 'help' })}>
           <span>
             <span className="nm">玩法说明</span>
-            <span className="sub">回合流程、战斗、突破、秘境与炼丹炼器</span>
+            <span className="sub">大地图、外交联盟、难度条件、材料仓库与炼丹炼器</span>
           </span>
           <span className="side">查看</span>
+        </button>
+        <button type="button" className="menu-row" onClick={openStartScreen}>
+          <span>
+            <span className="nm">新开一局</span>
+            <span className="sub">选择难度（简单/一般/困难/极限）与特殊条件，可指定随机种子</span>
+          </span>
+          <span className="side">开局</span>
         </button>
         <button
           type="button"
@@ -78,11 +86,10 @@ export function MenuScreen() {
           onClick={() => {
             if (!confirmRestart) {
               setConfirmRestart(true)
-              notify('再点一次确认重开，当前进度将被覆盖', 'error')
+              notify('再点一次进入开局页，当前进度将被覆盖', 'error')
               return
             }
-            newGame()
-            closeModal()
+            openStartScreen()
           }}
         >
           <span>
@@ -93,8 +100,9 @@ export function MenuScreen() {
         </button>
 
         <div style={{ marginTop: 16, fontSize: 10, color: 'var(--muted)', lineHeight: 1.8 }}>
-          游戏每回合自动保存在浏览器本地；换浏览器或清缓存会丢失，
-          重要进度请用「导出存档」。版本 v0.2.0 · 存档结构 v{game.schemaVersion}
+          当前模式：{modeName(game.mode)} · 第 {game.turn} / {game.maxTurns} 回合。
+          游戏每回合自动保存在浏览器本地；换浏览器或清缓存会丢失，重要进度请用「导出存档」。
+          版本 v0.3.0 · 存档结构 v{game.schemaVersion}
         </div>
       </div>
     </Sheet>
@@ -104,13 +112,35 @@ export function MenuScreen() {
 export function HelpScreen() {
   const closeModal = useGameStore((state) => state.closeModal)
   return (
-    <Sheet title="玩法说明" subtitle="v0.2 · 城池扩建 / 九境 / 秘境 / 炼丹炼器" onClose={closeModal} className="help">
+    <Sheet title="玩法说明" subtitle="v0.3 · 大地图 / 外交联盟 / 难度条件 / 材料仓库" onClose={closeModal} className="help">
       <div className="help-body">
         <h4>一回合做什么</h4>
         <ul>
           <li>每回合 = 一年。点右下角「结束回合」推进，快捷键 <kbd>空格</kbd>。</li>
           <li>点击地图上的城池查看详情，右栏「进入城池」打开城池面板：建造、升级、调税率、任命、招揽、扩建、炼丹炼器。</li>
           <li>把鼠标放到地图上的菱形标记可看资源点与秘境；左栏「秘境」可直接进入派遣界面。</li>
+        </ul>
+        <h4>大地图、地形与行军</h4>
+        <ul>
+          <li>v0.3 地图为 60×40，共 25 座城、36 个资源点、10 处秘境，分六域：中州、东境、北荒、西漠、南疆、幽海。</li>
+          <li>山峰、湖泊、河流、海渊不可通行；河流只能从「渡口」过。山脉与渡口是真正的兵家必争之地。</li>
+          <li>出兵按地形代价寻路，每回合 6 点移动力，平原 1、森林/丘陵 1.5、山地 2.5、沼泽/火山 3；路径会在地图上画出。</li>
+          <li>穿越沼泽、荒漠、火山、雪原会损兵折将；出兵前先看「出征」页的路径与预计回合。</li>
+        </ul>
+        <h4>势力、外交与联盟</h4>
+        <ul>
+          <li>天下共 8 家：青玄宗（你）、赤霄阁、万兽谷、玄天剑宗、药王谷、幽冥教、散修盟、南疆巫族；分友好 / 中立 / 敌对。</li>
+          <li>右栏「外交」页可结盟、宣战、停战、赠礼；攻击任何有主城池前必须已宣战，盟友不可互攻。</li>
+          <li>联盟最多 4 家。盟主每 10 回合由成员推选一次，票权看威望（城池、战力、声望、竞选投入）与关系；你可花 800 灵石 + 8 声望竞选。</li>
+          <li>盟主可指定共同进攻目标，盟员会自动参战；盟主还抽盟员 5% 年入。玩家成为盟主且联盟控制全部城池、你占其中一半以上，即可达成「盟主共主」胜利。</li>
+          <li>AI 会按关系与实力宣战、停战、遣使结盟；收到的使节在左栏「外交来使」里接受或拒绝。</li>
+        </ul>
+        <h4>难度与特殊条件</h4>
+        <ul>
+          <li>开局页可选简单 / 一般 / 困难 / 极限，并叠加最多 10 个特殊条件（天灾、灵气枯竭、群雄并起、妖潮、封灵、寿元如刀、秘境紊乱、铁血征服、一城之力、商路断绝）。</li>
+          <li>难度修正全部是可见乘数：玩家/AI 收入、修炼、战力、AI 侵略性、突破成功率、负面事件强度、坊市价格、寿元与回合上限。</li>
+          <li>「封灵禁制」下无法开启自动突破；「一城之力」开局只剩山门；「铁血征服」关闭盟主胜利线。</li>
+          <li>模式写入存档；菜单「新开一局」可重新选择。同种子 + 同模式 + 同操作 = 同一局。</li>
         </ul>
         <h4>城池扩建</h4>
         <ul>
@@ -120,7 +150,7 @@ export function HelpScreen() {
         </ul>
         <h4>修行与突破</h4>
         <ul>
-          <li>境界共九重：练气、筑基、金丹、元婴、化神、炼虚、合体、大乘、渡劫；每境分初/中/后期，v0.2 上限为渡劫圆满。</li>
+          <li>境界共九重：练气、筑基、金丹、元婴、化神、炼虚、合体、大乘、渡劫；每境分初/中/后期，v0.3 上限为渡劫圆满。</li>
           <li>修为圆满后按成功率判定：<b>≥20% 自动突破</b>；<b>&lt;20% 需要你手动处理</b>。开关在菜单里。</li>
           <li>左栏「突破待办」列出所有圆满弟子，点「一键突破」会对条件满足者逐个判定（含低成功率者）。</li>
           <li>自动突破对天劫同样生效：不想让掌门冒险时，先在菜单里关闭自动突破，再手动确认渡劫。</li>
@@ -129,28 +159,31 @@ export function HelpScreen() {
         </ul>
         <h4>材料与秘境</h4>
         <ul>
-          <li>材料分 1–5 阶，来源：资源点每年产出、随机事件、秘境掉落、坊市收购（需集市 ≥1 级）。</li>
-          <li>秘境按直线距离判定（6 格内），派 1–3 名弟子，成功率 = 队伍战力 /（战力 + 难度），下限 10%。</li>
-          <li>成功得高階材料、灵石与修为，可能直接带出成品；失败弟子重伤 2 回合。秘境每 3 回合可再闯。</li>
+          <li>材料 5 阶 × 5 类，共 25 种：灵草、矿石、兽材、灵玉、遗物。不同类别用于不同配方。</li>
+          <li>来源：资源点按类年产、秘境按主题掉落、随机事件、坊市买卖；城中建「库房」可提高资源点材料产出。</li>
+          <li>顶栏「材料」或左栏「材料仓库」打开仓库面板：可按阶/类筛选、搜索、查看来源与买卖价。</li>
+          <li>秘境按地形寻路代价判定（≤14），派 1–3 名弟子，成功率 = 队伍战力 /（战力 + 难度），下限 10%。</li>
+          <li>成功得对应类别的高阶材料、灵石与修为，可能直接带出成品；失败弟子重伤 2 回合。秘境每 3 回合可再闯。</li>
         </ul>
         <h4>炼丹与炼器</h4>
         <ul>
           <li>城中建「丹房」炼丹药，建「器坊」炼武器/护甲/饰品；作坊等级决定可炼配方阶与成品品质。</li>
+          <li>配方消耗「阶 + 类」材料：丹方多用灵草，剑与甲多用矿石/兽材，饰品与破境丹多用灵玉，高阶配方需遗物。</li>
           <li>品质分下品/中品/上品/极品，倍率 1 / 1.5 / 2.2 / 3.2 倍；材料与灵石是唯一成本，炼制即时完成。</li>
           <li>在修士档案「法宝与丹药」里给弟子装备（武器/护甲/饰品各一件）、卸下、更换或服用丹药。</li>
-          <li>丹药效果有即时（修为、寿元、疗伤、忠诚）与限时（破障丹 5 回合 +12% 突破）两类。</li>
         </ul>
         <h4>战斗</h4>
         <ul>
-          <li>在城池面板点「出征」，选择目标城与随行修士、凡兵，发兵后按距离经过若干回合抵达。</li>
-          <li>抵达时按双方战力计算胜率，胜则破城，败则残部退回。</li>
-          <li>守军战力 =（修士战力 + 凡兵/100）× 城防系数 ×（1 + 大阵/主将加成）。</li>
+          <li>在城池面板点「出征」，选择目标城与随行修士、凡兵，发兵后按真实路径经过若干回合抵达。</li>
+          <li>抵达时按双方战力计算胜率，胜则破城，败则残部退回；途经险地会先结算行军损耗。</li>
+          <li>守军战力 =（修士战力 + 凡兵/100）× 城防系数 ×（1 + 大阵/主将/地形加成）。</li>
         </ul>
         <h4>胜利与存档</h4>
         <ul>
-          <li>当前胜利线：占领全部 12 座城池；150 回合内未统一即失败。九仙与邪祭在 v0.3 开放。</li>
-          <li>每回合自动保存；菜单里可导出/导入 JSON。v0.1 存档读入时会自动迁移到 v0.2。</li>
-          <li>同一随机种子 + 同样操作 = 同样结果，可用于复盘。</li>
+          <li>胜利线二选一：亲自占领全部 25 城；或以盟主身份让联盟控制全部城池且你占其中一半以上。</li>
+          <li>标准局 180 回合（随难度 160–200）；超时或失去全部城池判负。</li>
+          <li>每回合自动保存；菜单里可导出/导入 JSON。v0.1 / v0.2 存档读入时会自动迁移到 v0.3。</li>
+          <li>同一随机种子 + 同一模式 + 同样操作 = 同样结果，可用于复盘。</li>
         </ul>
       </div>
     </Sheet>
@@ -159,18 +192,17 @@ export function HelpScreen() {
 
 export function EndingScreen() {
   const game = useGameStore((state) => state.game)
-  const newGame = useGameStore((state) => state.newGame)
+  const openStartScreen = useGameStore((state) => state.openStartScreen)
   const won = game.status === 'won'
-  const player = game.factions[game.playerId]
   const cities = Object.values(game.cities).filter((city) => city.owner === game.playerId).length
 
   return (
     <div className="ending-layer">
       <div className="ending">
-        <div className="kicker">天元 {yearOf(game)} 年 · 终局</div>
-        <div className={'tt' + (won ? '' : ' lost')}>{won ? '一统东域' : '道阻且长'}</div>
+        <div className="kicker">天元 {yearOf(game)} 年 · {modeName(game.mode)} · 终局</div>
+        <div className={'tt' + (won ? '' : ' lost')}>{won ? (game.ending?.includes('盟主') ? '盟主共主' : '一统六域') : '道阻且长'}</div>
         <div className="desc">
-          {game.ending ?? (won ? '青玄宗之名，自此写入东域史册。' : '山门犹在，来日方长。')}
+          {game.ending ?? (won ? '青玄宗之名，自此写入六域史册。' : '山门犹在，来日方长。')}
           <br />
           {won ? '九仙未降，人间已定。' : '重整旗鼓，或可再战。'}
         </div>
@@ -184,15 +216,15 @@ export function EndingScreen() {
             <div className="v">{game.turn}</div>
           </div>
           <div className="stat">
-            <div className="k">战报</div>
-            <div className="v">{game.stats.battles}</div>
+            <div className="k">盟主选举</div>
+            <div className="v">{game.stats.electionsWon} 胜</div>
           </div>
           <div className="stat">
-            <div className="k">灵石</div>
-            <div className="v">{fmtInt(player.resources.stone)}</div>
+            <div className="k">材料入库</div>
+            <div className="v">{fmtInt(game.stats.materialsGathered)}</div>
           </div>
         </div>
-        <Btn tone="gold" onClick={() => newGame()}>
+        <Btn tone="gold" onClick={openStartScreen}>
           再来一局
         </Btn>
       </div>

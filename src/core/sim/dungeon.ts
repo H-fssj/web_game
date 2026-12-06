@@ -1,15 +1,17 @@
 /** 闯秘境：校验 → 战力/难度判定 → 材料、灵石、修为、成品掉落 / 失败受伤 */
-import type { Character, FactionId, GameState, ItemQuality } from '../types'
+import type { Character, FactionId, GameState, ItemQuality, MaterialId } from '../types'
 import {
   DUNGEON_COOLDOWN,
   DUNGEON_MAX_PARTY,
   DUNGEON_RANGE,
   dungeonExp,
+  dungeonMaterialAmount,
   dungeonStone,
 } from '../data/dungeons'
-import { QUALITY_WEIGHTS, RECIPES, materialName } from '../data/items'
+import { QUALITY_WEIGHTS, RECIPES } from '../data/items'
+import { materialIdsOf, materialName } from '../data/materials'
 import { stageExpNeed } from '../data/realms'
-import { charPower, dungeonPreview, itemDisplayName } from '../selectors'
+import { charPower, dungeonPreview, itemDisplayName, modeModifiers } from '../selectors'
 import { makeId } from '../state'
 import { nextFloat, pickOne, pickWeighted, randInt } from '../rng'
 import { addLog } from './log'
@@ -20,6 +22,7 @@ export interface ExploreResult {
   error: string | null
   success: boolean
   message: string
+  materialId: MaterialId | null
   materialTier: number
   materialAmount: number
   stone: number
@@ -29,7 +32,7 @@ export interface ExploreResult {
 }
 
 function fail(error: string): ExploreResult {
-  return { ok: false, error, success: false, message: error, materialTier: 0, materialAmount: 0, stone: 0, expGain: 0, itemId: null, chance: 0 }
+  return { ok: false, error, success: false, message: error, materialId: null, materialTier: 0, materialAmount: 0, stone: 0, expGain: 0, itemId: null, chance: 0 }
 }
 
 export function exploreDungeon(
@@ -46,7 +49,7 @@ export function exploreDungeon(
   if (!dungeon) return fail('秘境不存在')
   const preview = dungeonPreview(state, dungeon, city)
   if (preview.reason) return fail(preview.reason)
-  if (preview.distance > DUNGEON_RANGE) return fail('秘境太远')
+  if (!preview.inRange || preview.cost > DUNGEON_RANGE) return fail('秘境太远')
 
   const unique = Array.from(new Set(charIds))
   if (unique.length === 0) return fail('至少派出一名弟子')
@@ -68,7 +71,8 @@ export function exploreDungeon(
   const chance = Math.min(0.95, Math.max(0.1, power / (power + preview.difficulty)))
   const success = nextFloat(state) < chance
 
-  dungeon.cooldownUntilTurn = state.turn + DUNGEON_COOLDOWN
+  const mods = modeModifiers(state)
+  dungeon.cooldownUntilTurn = state.turn + DUNGEON_COOLDOWN + mods.dungeonCooldownBonus
   for (const character of party) character.expeditionTurn = state.turn
 
   if (!success) {
@@ -79,17 +83,25 @@ export function exploreDungeon(
     }
     const message = '闯「' + dungeon.name + '」失利，' + party.map((c) => c.name).join('、') + ' 重伤而归（2 回合）'
     addLog(state, message, 'bad')
-    return { ok: true, error: null, success: false, message, materialTier: 0, materialAmount: 0, stone: 0, expGain: 0, itemId: null, chance }
+    return { ok: true, error: null, success: false, message, materialId: null, materialTier: 0, materialAmount: 0, stone: 0, expGain: 0, itemId: null, chance }
   }
 
   const faction = state.factions[factionId]
   if (!faction) return fail('势力不存在')
   const materialTier = Math.min(5, dungeon.tier)
-  const materialAmount = 1 + randInt(state, 0, 1) + (dungeon.tier >= 4 ? 1 : 0)
-  faction.resources.materials[materialTier] = (faction.resources.materials[materialTier] ?? 0) + materialAmount
-  const stone = dungeonStone(dungeon.tier) + randInt(state, 0, 80 * dungeon.tier)
+  const materialCandidates = materialIdsOf(materialTier, dungeon.lootKind)
+  const materialId = materialCandidates[0] ?? null
+  const materialAmount = Math.max(
+    1,
+    Math.round((dungeonMaterialAmount(dungeon.tier) + randInt(state, 0, 1)) * mods.dungeonReward),
+  )
+  if (materialId) {
+    faction.resources.materials[materialId] = (faction.resources.materials[materialId] ?? 0) + materialAmount
+    state.stats.materialsGathered += materialAmount
+  }
+  const stone = Math.round((dungeonStone(dungeon.tier) + randInt(state, 0, 80 * dungeon.tier)) * mods.dungeonReward)
   faction.resources.stone += stone
-  const expGain = dungeonExp(dungeon.tier)
+  const expGain = Math.round(dungeonExp(dungeon.tier) * mods.dungeonReward)
   for (const character of party) {
     const need = stageExpNeed(character.realm, character.stage)
     character.exp = Math.min(need, character.exp + expGain)
@@ -98,7 +110,7 @@ export function exploreDungeon(
 
   // 成品掉落：秘境阶越高，越可能直接带出武器/丹药
   let itemId: string | null = null
-  const dropChance = 0.15 + 0.06 * dungeon.tier
+  const dropChance = Math.min(0.8, (0.15 + 0.06 * dungeon.tier) * mods.dungeonReward)
   if (nextFloat(state) < dropChance) {
     const pool = RECIPES.filter((recipe) => recipe.tier <= Math.min(3, dungeon.tier))
     if (pool.length > 0) {
@@ -122,7 +134,7 @@ export function exploreDungeon(
 
   dungeon.clears += 1
   state.stats.dungeonsCleared += 1
-  const loot: string[] = [materialName(materialTier) + ' ×' + materialAmount, '灵石 +' + stone]
+  const loot: string[] = [materialId ? materialName(materialId) + ' ×' + materialAmount : '若干材料', '灵石 +' + stone]
   if (itemId) {
     const item = state.items[itemId]
     if (item) loot.push('「' + itemDisplayName(item) + '」')
@@ -134,6 +146,7 @@ export function exploreDungeon(
     error: null,
     success: true,
     message,
+    materialId,
     materialTier,
     materialAmount,
     stone,

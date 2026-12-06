@@ -5,9 +5,11 @@
 import type { Character, City, GameState, Legion } from '../types'
 import { charPower, cityDefensePower, legionPower } from '../selectors'
 import { charactersInCity } from '../state'
+import { canAttack } from '../diplomacy'
 import { chance, nextFloat } from '../rng'
 import { addLog } from './log'
 import { evacuateCity, moveCharacterToCity, nearestFriendlyCity, removeCharacter } from './characters'
+import { applyMarchAttrition } from './movement'
 
 interface LossResult {
   charIds: string[]
@@ -82,6 +84,19 @@ export function resolveLegionArrival(state: GameState, legion: Legion): string {
     return ''
   }
 
+  // 行军损耗先结算，再判断抵达后的归属
+  applyMarchAttrition(state, legion)
+  if (legion.militia <= 0 && legion.charIds.length === 0) {
+    deleteLegion(state, legion.id)
+    addLog(state, faction.name + ' 一支军团在途中损耗殆尽。', 'bad')
+    return faction.name + ' 军团损耗殆尽'
+  }
+  if (legionPower(state, legion) <= 0) {
+    deleteLegion(state, legion.id)
+    addLog(state, faction.name + ' 一支军团在途中溃散。', 'bad')
+    return faction.name + ' 军团溃散'
+  }
+
   if (city.owner === legion.factionId) {
     for (const id of [...legion.charIds]) {
       const character = state.characters[id]
@@ -91,6 +106,26 @@ export function resolveLegionArrival(state: GameState, legion: Legion): string {
     deleteLegion(state, legion.id)
     addLog(state, faction.name + ' 援军抵达 ' + city.name + '。', 'info')
     return faction.name + ' 援军抵达 ' + city.name
+  }
+
+  // 抵达前外交状态可能变化：停战/结盟则撤回，不强行开战
+  if (city.owner) {
+    const check = canAttack(state, legion.factionId, city.owner)
+    if (!check.ok) {
+      const home = state.cities[legion.fromCityId]
+      const retreat = home && home.owner === legion.factionId ? home : nearestFriendlyCity(state, legion.fromCityId, legion.factionId)
+      for (const id of legion.charIds) {
+        const character = state.characters[id]
+        if (character) {
+          if (retreat) moveCharacterToCity(state, character, retreat.id)
+          else removeCharacter(state, character.id, ' 无处可退，不知所踪')
+        }
+      }
+      if (retreat) retreat.garrison.militia += legion.militia
+      deleteLegion(state, legion.id)
+      addLog(state, faction.name + ' 军团行至 ' + city.name + ' 城下，因' + check.reason + '，撤回 ' + (retreat?.name ?? '荒野') + '。', 'info')
+      return '军团撤回'
+    }
   }
 
   if (!city.owner && city.garrison.militia < 50 && charactersInCity(state, city.id).length === 0) {

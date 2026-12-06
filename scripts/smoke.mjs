@@ -88,6 +88,11 @@ async function clickCityNode(own) {
 }
 
 await wait(1200)
+// 首次进入会先显示开局页；点默认模式开局
+if (await evaluate("!!document.querySelector('.start-layer')")) {
+  await evaluate("document.querySelector('.start-footer .btn')?.click()")
+  await wait(900)
+}
 check('页面已加载', (await evaluate('document.title')) === '九仙劫', await evaluate('document.title'))
 
 const turnBefore = await evaluate("document.querySelector('.turninfo')?.textContent ?? ''")

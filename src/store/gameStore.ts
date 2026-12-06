@@ -5,13 +5,14 @@
  * core 保持纯函数，store 只负责「替换状态、存档、提示」。
  */
 import { create } from 'zustand'
-import type { CharId, CityId, Command, CommandResult, GameState } from '../core/types'
+import type { CharId, CityId, Command, CommandResult, GameMode, GameState } from '../core/types'
 import { applyCommand } from '../core/commands'
 import { createInitialState } from '../core/state'
+import { DEFAULT_MODE, normalizeMode } from '../core/data/modes'
 import { hashSeed } from '../core/rng'
 import { loadFromStorage, saveToStorage } from '../lib/storage'
 
-export type RightTab = 'city' | 'char' | 'faction' | 'event'
+export type RightTab = 'city' | 'char' | 'faction' | 'diplomacy' | 'event'
 
 export type ModalState =
   | { kind: 'city'; cityId: CityId }
@@ -20,6 +21,7 @@ export type ModalState =
   | { kind: 'attack'; fromCityId: CityId; toCityId?: CityId }
   | { kind: 'craft'; cityId: CityId }
   | { kind: 'dungeon'; cityId?: CityId; dungeonId?: string }
+  | { kind: 'warehouse' }
   | { kind: 'menu' }
   | { kind: 'help' }
   | null
@@ -30,6 +32,8 @@ export interface UiState {
   tab: RightTab
   modal: ModalState
   toast: { id: number; text: string; kind: 'info' | 'error' } | null
+  /** 首次进入 / 菜单点「新开一局」时显示开局模式选择 */
+  startScreen: boolean
 }
 
 export interface GameStore {
@@ -44,25 +48,32 @@ export interface GameStore {
   openModal: (modal: ModalState) => void
   closeModal: () => void
   notify: (text: string, kind?: 'info' | 'error') => void
-  newGame: (seed?: number) => void
+  newGame: (seed?: number, mode?: GameMode) => void
+  openStartScreen: () => void
+  closeStartScreen: () => void
   replaceGame: (state: GameState) => void
 }
 
-function freshGame(seed?: number): GameState {
-  return createInitialState(seed ?? hashSeed(String(Date.now()) + Math.random()))
+function freshGame(seed?: number, mode?: GameMode): GameState {
+  return createInitialState(seed ?? hashSeed(String(Date.now()) + Math.random()), mode ?? DEFAULT_MODE)
 }
 
-function initialGame(): GameState {
+interface BootResult {
+  game: GameState
+  hasSave: boolean
+}
+
+function bootGame(): BootResult {
   const stored = loadFromStorage()
-  if (stored) return stored.state
+  if (stored) return { game: stored.state, hasSave: true }
   // 首次进入也落一次盘：刷新页面不会换一局
   const game = freshGame()
   saveToStorage(game)
-  return game
+  return { game, hasSave: false }
 }
 
 /** 默认选中玩家山门，右栏一进来就是有内容的城池卡 */
-function initialUi(game: GameState): UiState {
+function initialUi(game: GameState, startScreen: boolean): UiState {
   const capital = Object.values(game.cities).find((city) => city.owner === game.playerId && city.isCapital)
   return {
     selectedCityId: capital ? capital.id : null,
@@ -70,18 +81,18 @@ function initialUi(game: GameState): UiState {
     tab: 'city',
     modal: null,
     toast: null,
+    startScreen,
   }
 }
-
 
 let toastSeq = 0
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 
-const startGame = initialGame()
+const boot = bootGame()
 
 export const useGameStore = create<GameStore>((set, get) => ({
-  game: startGame,
-  ui: initialUi(startGame),
+  game: boot.game,
+  ui: initialUi(boot.game, !boot.hasSave),
 
   dispatch: (command) => get().dispatchWithResult(command).ok,
 
@@ -134,15 +145,19 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }, 2600)
   },
 
-  newGame: (seed) => {
-    const game = freshGame(seed)
+  newGame: (seed, mode) => {
+    const game = freshGame(seed, mode ? normalizeMode(mode) : DEFAULT_MODE)
     saveToStorage(game)
-    set({ game, ui: initialUi(game) })
+    set({ game, ui: initialUi(game, false) })
   },
+
+  openStartScreen: () => set((state) => ({ ui: { ...state.ui, startScreen: true, modal: null } })),
+
+  closeStartScreen: () => set((state) => ({ ui: { ...state.ui, startScreen: false } })),
 
   replaceGame: (state) => {
     saveToStorage(state)
-    set({ game: state, ui: initialUi(state) })
+    set({ game: state, ui: initialUi(state, false) })
   },
 }))
 

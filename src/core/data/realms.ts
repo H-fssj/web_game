@@ -1,8 +1,8 @@
 /**
  * 境界表 —— 全部数值集中在这里，改平衡只动这张表。
- * 数值基线见 docs/08-v0.2-需求与验收.md §4 与 docs/设定补充与数值基线_v1.md §3.1。
+ * 数值基线见 docs/09-v0.3-requirements.md §4 与 docs/设定补充与数值基线_v1.md §3.1。
  *
- * v0.2 开放 9 境，上限「渡劫后期（圆满）」：
+ * v0.3 开放 9 境，上限「渡劫后期（圆满）」：
  * 练气 → 筑基 → 金丹 → 元婴 → 化神 → 炼虚 → 合体 → 大乘 → 渡劫
  */
 import type { RealmTier, Stage } from '../types'
@@ -48,7 +48,7 @@ export const REALMS: Record<RealmTier, RealmDef> = {
 
 export const REALM_TIERS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as RealmTier[]
 
-/** v0.2 的修行上限：渡劫后期（圆满） */
+/** v0.3 的修行上限：渡劫后期（圆满） */
 export const MAX_TIER: RealmTier = 9
 /** 跨越这些大境界时进入天劫剧本（50% 身死）：结婴、渡劫 */
 export const TRIBULATION_TIERS: RealmTier[] = [4, 9]

@@ -14,6 +14,7 @@ export type LegionId = string
 export type SiteId = string
 export type ItemId = string
 export type DungeonId = string
+export type AllianceId = string
 
 export interface HexCoord {
   /** 列（odd-r 偏移坐标） */
@@ -22,16 +23,27 @@ export interface HexCoord {
   r: number
 }
 
-/** 地形。名字与效果见 data/terrain.ts */
+/**
+ * 地形。名字与效果见 data/terrain.ts。
+ * v0.3 扩展：丘陵、河流、渡口、荒漠、火山、灵脉、古战场。
+ * 不可通行：peak / lake / river / abyss；river 只能从 ford 渡过。
+ */
 export type TerrainKey =
   | 'plain'
   | 'forest'
+  | 'hill'
   | 'mountain'
-  | 'lake'
-  | 'snow'
   | 'peak'
+  | 'lake'
+  | 'river'
+  | 'ford'
   | 'swamp'
+  | 'desert'
+  | 'snow'
+  | 'volcano'
   | 'beastplain'
+  | 'spiritvein'
+  | 'ruin'
   | 'abyss'
 
 /** 城池等级 1 集镇 / 2 县城 / 3 郡城 / 4 州城 / 5 王城 */
@@ -39,7 +51,6 @@ export type CityLevel = 1 | 2 | 3 | 4 | 5
 
 /**
  * 法修境界：1 练气 / 2 筑基 / 3 金丹 / 4 元婴 / 5 化神 / 6 炼虚 / 7 合体 / 8 大乘 / 9 渡劫
- * v0.2 上限为渡劫后期（圆满）。
  */
 export type RealmTier = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
 
@@ -53,11 +64,55 @@ export type BuildingKey = string
 export type OfficialRole = 'mayor' | 'general' | 'sheriff'
 export type AiPersona = 'pioneer' | 'conservative' | 'schemer'
 
+/** 势力对玩家的基础态度，用于界面标签与 AI 初始倾向 */
+export type FactionDisposition = 'friendly' | 'neutral' | 'hostile'
+
 export type CharLocation =
   | { kind: 'city'; cityId: CityId }
   | { kind: 'legion'; legionId: LegionId }
 
-export type MaterialStock = Record<number, number>
+/* ------------------------------------------------------------------ */
+/* 材料                                                                */
+/* ------------------------------------------------------------------ */
+
+export type MaterialKind = 'herb' | 'ore' | 'beast' | 'jade' | 'relic'
+
+/** 具名材料 ID，例如 h1 / o3 / b5；定义见 data/materials.ts */
+export type MaterialId = string
+
+/** 势力材料库存：材料 ID → 数量 */
+export type MaterialStock = Record<MaterialId, number>
+
+/** 配方 / 突破的需求：按阶 + 可选类别 + 数量匹配任意具名材料 */
+export interface MaterialRequirement {
+  tier: number
+  kind?: MaterialKind
+  count: number
+}
+
+/* ------------------------------------------------------------------ */
+/* 开局模式                                                            */
+/* ------------------------------------------------------------------ */
+
+export type DifficultyKey = 'easy' | 'normal' | 'hard' | 'extreme'
+
+export type SpecialConditionKey =
+  | 'tianzai'
+  | 'lingqi'
+  | 'qunxiong'
+  | 'yaochao'
+  | 'fengling'
+  | 'shouyuan'
+  | 'mijing'
+  | 'tiexue'
+  | 'yicheng'
+  | 'shanglu'
+
+/** 写入存档的开局模式；派生修正统一由 selectors.modeModifiers 计算 */
+export interface GameMode {
+  difficulty: DifficultyKey
+  conditions: SpecialConditionKey[]
+}
 
 /** 装备部位。丹药不占部位，用 kind='pill' 区分 */
 export type EquipSlot = 'weapon' | 'armor' | 'accessory'
@@ -115,9 +170,58 @@ export interface Dungeon {
   name: string
   hex: HexCoord
   tier: 1 | 2 | 3 | 4 | 5
+  /** 秘境主题决定掉落材料类别 */
+  lootKind: MaterialKind
   /** 早于该回合不可再闯 */
   cooldownUntilTurn: number
   clears: number
+}
+
+/* ------------------------------------------------------------------ */
+/* 外交                                                                */
+/* ------------------------------------------------------------------ */
+
+export type DiploStatus = 'peace' | 'war'
+
+/** 无向关系，键为 [a,b].sort().join('|') */
+export interface DiploPair {
+  relation: number
+  status: DiploStatus
+  /** 停战期结束回合；之前不可宣战 */
+  truceUntilTurn: number
+  /** 本次战争开始回合，用于 AI 求和判断 */
+  warStartTurn: number
+}
+
+export type DiploOfferKind = 'alliance' | 'peace'
+
+/** AI 主动递来的外交使节；玩家在左栏接受/拒绝 */
+export interface DiploOffer {
+  id: string
+  fromFactionId: FactionId
+  toFactionId: FactionId
+  kind: DiploOfferKind
+  createdTurn: number
+  expiresTurn: number
+  note: string
+}
+
+/** 联盟。members 含盟主；同一势力最多加入一个联盟 */
+export interface Alliance {
+  id: AllianceId
+  name: string
+  members: FactionId[]
+  leaderId: FactionId
+  foundedTurn: number
+  /** 下一届盟主选举回合 */
+  electionDueTurn: number
+  /** 盟主指定的共同进攻目标 */
+  targetCityId: CityId | null
+  /** 本轮竞选投入带来的威望加成，选举后清零 */
+  campaignBonus: Record<FactionId, number>
+  /** 上一届票型：投票者 → 被投者 */
+  votes: Record<FactionId, FactionId>
+  lastElectionTurn: number
 }
 
 export interface FactionResources {
@@ -136,6 +240,8 @@ export interface Faction {
   /** 势力主色，必须是 CSS 颜色 */
   color: string
   isPlayer: boolean
+  /** 对玩家的基础态度 */
+  disposition: FactionDisposition
   resources: FactionResources
   /** 府库：未装备的成品（丹药 / 武器 / 护甲 / 饰品） */
   inventory: ItemId[]
@@ -143,6 +249,8 @@ export interface Faction {
   alive: boolean
   foundedYear: number
   motto: string
+  /** 势力简介，外交页展示 */
+  bio: string
 }
 
 export interface BuildOrder {
@@ -197,6 +305,8 @@ export interface City {
   flavor: string
   isCapital: boolean
   foundedYear: number
+  /** 所属地理区域，界面展示用 */
+  region: string
 }
 
 export interface HistoryEntry {
@@ -243,9 +353,13 @@ export interface Legion {
   militia: number
   departTurn: number
   arriveTurn: number
+  /** 寻路得到的完整路径（含起点与终点），用于地图绘制与行军损耗 */
+  path: HexCoord[]
+  /** 路径总代价（地形移动点） */
+  moveCost: number
 }
 
-export type SiteKind = 'vein' | 'herb' | 'beast' | 'jade'
+export type SiteKind = 'vein' | 'herb' | 'beast' | 'jade' | 'relic'
 
 export interface ResourceSite {
   id: SiteId
@@ -289,6 +403,14 @@ export interface GameStats {
   dungeonsCleared: number
   /** 炼制成品件数 */
   itemsCrafted: number
+  /** 结盟次数 */
+  alliancesFormed: number
+  /** 赢下的盟主选举次数 */
+  electionsWon: number
+  /** 达成的停战次数 */
+  peaceMade: number
+  /** 累计获得的材料份数 */
+  materialsGathered: number
 }
 
 export interface GameState {
@@ -302,6 +424,8 @@ export interface GameState {
   /** 开局年号：天元元年 = 1 */
   startYear: number
   playerId: FactionId
+  /** 本局难度与特殊条件 */
+  mode: GameMode
   factions: Record<FactionId, Faction>
   cities: Record<CityId, City>
   characters: Record<CharId, Character>
@@ -311,6 +435,12 @@ export interface GameState {
   dungeons: Record<DungeonId, Dungeon>
   /** 所有已炼制的成品，归属由 factionId 决定；装配状态由角色的 equipment 反查 */
   items: Record<ItemId, Item>
+  /** 势力两两关系，键为 [a,b].sort().join('|') */
+  diplomacy: Record<string, DiploPair>
+  /** 联盟，按 id 索引 */
+  alliances: Record<AllianceId, Alliance>
+  /** 待玩家处理的外交使节 */
+  diplomacyOffers: DiploOffer[]
   /** 修为圆满且成功率 ≥20% 时自动突破 */
   autoBreakthrough: boolean
   offers: RecruitOffer[]
@@ -343,7 +473,17 @@ export type Command =
   | { kind: 'equip'; charId: CharId; itemId: ItemId }
   | { kind: 'unequip'; charId: CharId; slot: EquipSlot }
   | { kind: 'usePill'; charId: CharId; itemId: ItemId }
-  | { kind: 'buyMaterial'; tier: number; amount: number }
+  | { kind: 'buyMaterial'; materialId: MaterialId; amount: number }
+  | { kind: 'sellMaterial'; materialId: MaterialId; amount: number }
+  | { kind: 'proposeAlliance'; factionId: FactionId }
+  | { kind: 'proposePeace'; factionId: FactionId }
+  | { kind: 'declareWar'; factionId: FactionId }
+  | { kind: 'gift'; factionId: FactionId }
+  | { kind: 'acceptDiploOffer'; offerId: string }
+  | { kind: 'rejectDiploOffer'; offerId: string }
+  | { kind: 'campaignElection' }
+  | { kind: 'leaveAlliance' }
+  | { kind: 'setAllianceTarget'; cityId: CityId }
 
 export interface CommandResult {
   state: GameState

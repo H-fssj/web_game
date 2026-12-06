@@ -8,7 +8,7 @@ import type { Command, CommandResult, GameState, OfficialRole, RealmTier } from 
 import { cloneState } from './rng'
 import { REALMS } from './data/realms'
 import { fmtInt } from './format'
-import { breakthroughPreview, roleRequiredRealm } from './selectors'
+import { breakthroughPreview, modeModifiers, roleRequiredRealm } from './selectors'
 import { addLog } from './sim/log'
 import { endTurn } from './sim/turn'
 import { cancelConstruction, startConstruction } from './sim/build'
@@ -16,7 +16,18 @@ import { attemptBreakthrough, bulkBreakthrough } from './sim/cultivation'
 import { startCityUpgrade } from './sim/cityUpgrade'
 import { dispatchLegion } from './sim/movement'
 import { exploreDungeon } from './sim/dungeon'
-import { buyMaterial, craftItem, equipItem, unequipItem, usePill } from './sim/crafting'
+import { buyMaterial, craftItem, equipItem, sellMaterial, unequipItem, usePill } from './sim/crafting'
+import {
+  acceptDiploOffer,
+  campaignElection,
+  declareWar,
+  giftFaction,
+  leaveAlliance,
+  proposeAlliance,
+  proposePeace,
+  rejectDiploOffer,
+  setAllianceTarget,
+} from './sim/diplomacy'
 import { addHistory } from './sim/characters'
 
 const ROLES: OfficialRole[] = ['mayor', 'general', 'sheriff']
@@ -181,6 +192,9 @@ function execute(state: GameState, command: Command, messages: string[]): string
     }
 
     case 'setAutoBreakthrough': {
+      if (command.enabled && !modeModifiers(state).autoBreakthroughAllowed) {
+        return '「封灵禁制」下无法开启自动突破'
+      }
       state.autoBreakthrough = command.enabled
       addLog(state, '自动突破已' + (command.enabled ? '开启（成功率 ≥20%）' : '关闭'), 'info')
       return null
@@ -226,7 +240,69 @@ function execute(state: GameState, command: Command, messages: string[]): string
     }
 
     case 'buyMaterial': {
-      return buyMaterial(state, playerId, command.tier, command.amount)
+      return buyMaterial(state, playerId, command.materialId, command.amount)
+    }
+
+    case 'sellMaterial': {
+      return sellMaterial(state, playerId, command.materialId, command.amount)
+    }
+
+    case 'proposeAlliance': {
+      const result = proposeAlliance(state, playerId, command.factionId)
+      messages.push(result.message)
+      return result.ok ? null : result.message
+    }
+
+    case 'proposePeace': {
+      const result = proposePeace(state, playerId, command.factionId)
+      messages.push(result.message)
+      return result.ok ? null : result.message
+    }
+
+    case 'declareWar': {
+      const error = declareWar(state, playerId, command.factionId)
+      if (error) return error
+      messages.push('已对 ' + (state.factions[command.factionId]?.name ?? '目标') + ' 宣战')
+      return null
+    }
+
+    case 'gift': {
+      const result = giftFaction(state, playerId, command.factionId)
+      messages.push(result.message)
+      return result.ok ? null : result.message
+    }
+
+    case 'acceptDiploOffer': {
+      const result = acceptDiploOffer(state, command.offerId)
+      messages.push(result.message)
+      return result.ok ? null : result.message
+    }
+
+    case 'rejectDiploOffer': {
+      const result = rejectDiploOffer(state, command.offerId)
+      messages.push(result.message)
+      return result.ok ? null : result.message
+    }
+
+    case 'campaignElection': {
+      const error = campaignElection(state, playerId)
+      if (error) return error
+      messages.push('已为盟主选举投入 800 灵石与 8 声望')
+      return null
+    }
+
+    case 'leaveAlliance': {
+      const error = leaveAlliance(state, playerId)
+      if (error) return error
+      messages.push('已退出联盟')
+      return null
+    }
+
+    case 'setAllianceTarget': {
+      const error = setAllianceTarget(state, playerId, command.cityId)
+      if (error) return error
+      messages.push('已指定联盟共同目标：' + (state.cities[command.cityId]?.name ?? ''))
+      return null
     }
   }
 }

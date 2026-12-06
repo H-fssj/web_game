@@ -2,6 +2,8 @@
 import { useGameStore } from '../../store/gameStore'
 import { factionSummary, victoryProgress } from '../../core/selectors'
 import { yearOf } from '../../core/state'
+import { modeName } from '../../core/data/modes'
+import { tierTotals } from '../../core/data/materials'
 import { fmtCompact, fmtInt, fmtSigned } from '../../core/format'
 
 const SEASONS = ['春', '夏', '秋', '冬']
@@ -15,21 +17,22 @@ export function TopBar() {
   const season = SEASONS[(game.turn - 1) % 4]
 
   const materials = player.resources.materials
-  const tiers = Object.keys(materials)
+  const materialTotals = tierTotals(materials)
+  const tiers = Object.keys(materialTotals)
     .map(Number)
-    .filter((tier) => (materials[tier] ?? 0) > 0)
+    .filter((tier) => (materialTotals[tier] ?? 0) > 0)
     .sort((a, b) => a - b)
   const materialLabel =
     tiers.length === 0
       ? '—'
       : tiers
           .slice(-3)
-          .map((tier) => tier + '阶×' + fmtInt(materials[tier] ?? 0))
+          .map((tier) => tier + '阶×' + fmtInt(materialTotals[tier] ?? 0))
           .join(' ')
   const materialTitle =
     '材料（按阶）：' +
-    (tiers.length > 0 ? tiers.map((tier) => tier + '阶 ' + fmtInt(materials[tier] ?? 0)).join(' / ') : '暂无') +
-    '。用于突破、炼丹、炼器；可在坊市购买或闯秘境获取。'
+    (tiers.length > 0 ? tiers.map((tier) => tier + '阶 ' + fmtInt(materialTotals[tier] ?? 0)).join(' / ') : '暂无') +
+    '。点击打开材料仓库，可查看来源、按类筛选与坊市买卖。'
 
   return (
     <header className="topbar">
@@ -37,7 +40,7 @@ export function TopBar() {
       <div className="faction">
         <b>{player.name}</b>
         <span>
-          天元{yearOf(game)}年 · {season}
+          天元{yearOf(game)}年 · {season} · {modeName(game.mode)}
         </span>
       </div>
 
@@ -60,7 +63,20 @@ export function TopBar() {
           <b>{fmtCompact(summary.population)}</b>
           <em>+2.0%/年</em>
         </div>
-        <div className="chip" title={materialTitle}>
+        <div
+          className="chip clickable"
+          title={materialTitle}
+          role="button"
+          tabIndex={0}
+          onClick={() => openModal({ kind: 'warehouse' })}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              event.stopPropagation()
+              openModal({ kind: 'warehouse' })
+            }
+          }}
+        >
           <i className="ic red" />
           <span className="k">材料</span>
           <b>{materialLabel}</b>
@@ -75,16 +91,18 @@ export function TopBar() {
       <div className="spacer" />
 
       <div className="victory">
-        <span className="vtag locked" title="九仙降世：v0.3 开放">
-          九仙 <b>0/9</b>
+        <span
+          className={'vtag' + (victory.hegemony.leader ? '' : ' locked')}
+          title="盟主共主：成为盟主，联盟控制全部城池，且你占联盟城池一半以上"
+        >
+          盟主 <b>
+            {victory.hegemony.current}/{victory.hegemony.total}
+          </b>
         </span>
-        <span className="vtag" title="统一全部城池即胜利">
+        <span className="vtag" title="亲自占领全部城池即胜利">
           霸业 <b>
             {victory.conquest.current}/{victory.conquest.total}
           </b>
-        </span>
-        <span className="vtag locked" title="邪祭圣器：v0.3 开放">
-          邪祭 <b>0/3</b>
         </span>
       </div>
 

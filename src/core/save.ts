@@ -4,12 +4,28 @@
  * 原则：
  * - 存档永远带 schemaVersion，结构一改就 +1，并在 MIGRATIONS 里补一条迁移函数。
  * - 读档时做「修复式校验」：缺角色/缺城池/缺物品这类引用问题清掉并给出警告，而不是让玩家崩档。
+ * - v0.3 的大地图会新增势力/城池/点位；旧档按「保留玩家进度 + 补新内容」迁移。
  */
 import { z } from 'zod'
-import type { EquipSlot, GameState, Item, LogEntry } from './types'
+import type {
+  City,
+  DiploPair,
+  EquipSlot,
+  Faction,
+  GameState,
+  Item,
+  LogEntry,
+  MaterialStock,
+} from './types'
 import { SCHEMA_VERSION } from './state'
 import { DUNGEON_SEEDS, createDungeons } from './data/dungeons'
-import { recipeOf } from './data/items'
+import { RECIPE_BY_KEY, recipeOf } from './data/items'
+import { CITY_SEEDS, SITE_SEEDS, regionAtHex, terrainAtHex } from './data/map'
+import { CHARACTER_SEEDS } from './data/characters'
+import { FACTION_SEEDS, INITIAL_WARS, buildInitialRelations, relationKey } from './data/factions'
+import { MATERIALS, MATERIAL_KINDS, materialIdsOf } from './data/materials'
+import { DEFAULT_MODE, computeModeModifiers, normalizeMode } from './data/modes'
+import { findPath } from './pathfinding'
 
 export const SAVE_KIND = 'jiuxianjie-save'
 
@@ -70,6 +86,44 @@ const MIGRATIONS: Record<number, (state: AnyState) => AnyState> = {
     }
     return next
   },
+
+  /** v2 → v3：模式、外交、联盟、具名材料、大地图寻路 */
+  2: (state) => {
+    const next: AnyState = { ...state }
+    next.mode = { ...DEFAULT_MODE, conditions: [] }
+    next.maxTurns = 180
+    next.diplomacy = {}
+    next.alliances = {}
+    next.diplomacyOffers = []
+    const stats = next.stats && typeof next.stats === 'object' ? (next.stats as AnyState) : {}
+    next.stats = {
+      battles: 0,
+      citiesTaken: 0,
+      citiesLost: 0,
+      charsLost: 0,
+      breakthroughs: 0,
+      breakthroughsFailed: 0,
+      dungeonsCleared: 0,
+      itemsCrafted: 0,
+      ...stats,
+      alliancesFormed: 0,
+      electionsWon: 0,
+      peaceMade: 0,
+      materialsGathered: 0,
+    }
+    for (const faction of Object.values(asRecord(next.factions))) {
+      faction.disposition = faction.isPlayer ? 'friendly' : 'neutral'
+      faction.bio = ''
+      faction.resources = (faction.resources ?? {}) as AnyState
+      const resources = faction.resources as AnyState
+      resources.materials = migrateMaterialStock(resources.materials)
+    }
+    for (const legion of Object.values(asRecord(next.legions))) {
+      legion.path = []
+      legion.moveCost = 0
+    }
+    return next
+  },
 }
 
 export interface LoadResult {
@@ -123,6 +177,68 @@ export function deserializeSave(raw: string): LoadResult {
   return { ok: true, state: state as unknown as GameState, error: null, warnings }
 }
 
+function clamp(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min
+  return Math.max(min, Math.min(max, value))
+}
+
+/**
+ * 把 v2 的「按阶整数库存」迁到 v3 的具名材料：
+ * 按类拆分，余数归灵草，保证总份数不丢。
+ */
+function migrateMaterialStock(raw: unknown): MaterialStock {
+  const out: MaterialStock = {}
+  if (!raw || typeof raw !== 'object') return out
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const amount = Math.max(0, Math.floor(Number(value) || 0))
+    if (amount <= 0) continue
+    if (MATERIALS[key]) {
+      out[key] = (out[key] ?? 0) + amount
+      continue
+    }
+    const tier = Number(key)
+    if (!Number.isInteger(tier) || tier < 1 || tier > 5) continue
+    const weights: Array<[string, number]> =
+      tier <= 2
+        ? [
+            ['herb', 0.5],
+            ['ore', 0.35],
+            ['beast', 0.15],
+          ]
+        : [
+            ['herb', 0.4],
+            ['ore', 0.3],
+            ['beast', 0.15],
+            ['jade', 0.1],
+            ['relic', 0.05],
+          ]
+    let remaining = amount
+    for (let i = 0; i < weights.length; i++) {
+      const [kind, weight] = weights[i]
+      const isLast = i === weights.length - 1
+      const take = isLast ? remaining : Math.floor(amount * weight)
+      remaining -= take
+      if (take <= 0) continue
+      const ids = materialIdsOf(tier, kind as (typeof MATERIAL_KINDS)[number])
+      const materialId = ids[0] ?? 'h' + tier
+      out[materialId] = (out[materialId] ?? 0) + take
+    }
+    if (remaining > 0) out['h' + tier] = (out['h' + tier] ?? 0) + remaining
+  }
+  return out
+}
+
+function normalizeMaterialStock(raw: unknown): MaterialStock {
+  const out: MaterialStock = {}
+  if (!raw || typeof raw !== 'object') return out
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!MATERIALS[key]) continue
+    const amount = Math.max(0, Math.floor(Number(value) || 0))
+    if (amount > 0) out[key] = amount
+  }
+  return out
+}
+
 /** 引用完整性修复，返回给玩家看的警告 */
 export function repairState(state: GameState): string[] {
   const warnings: string[] = []
@@ -136,6 +252,15 @@ export function repairState(state: GameState): string[] {
     warnings.push('玩家势力丢失，已切换到 ' + first)
   }
 
+  state.mode = normalizeMode(state.mode)
+  state.maxTurns = computeModeModifiers(state.mode).maxTurns
+  if (!state.alliances || typeof state.alliances !== 'object') state.alliances = {}
+  if (!state.diplomacy || typeof state.diplomacy !== 'object') state.diplomacy = {}
+  if (!Array.isArray(state.diplomacyOffers)) state.diplomacyOffers = []
+
+  warnings.push(...ensureFactionContent(state))
+  warnings.push(...ensureCityContent(state))
+
   const cityIds = new Set(Object.keys(state.cities))
   const factionIds = new Set(Object.keys(state.factions))
 
@@ -144,25 +269,40 @@ export function repairState(state: GameState): string[] {
       city.owner = null
       warnings.push(city.name + ' 的归属势力不存在，已转为中立')
     }
+    city.name = CITY_SEEDS.find((seed) => seed.id === city.id)?.name ?? city.name
+    city.hex = { ...(CITY_SEEDS.find((seed) => seed.id === city.id)?.hex ?? city.hex) }
+    city.terrain = terrainAtHex(city.hex)
+    city.region = regionAtHex(city.hex).name
+    city.isCapital = CITY_SEEDS.find((seed) => seed.id === city.id)?.isCapital ?? city.isCapital
     for (const role of ['mayor', 'general', 'sheriff'] as const) {
       const id = city.officials[role]
       if (!id) continue
       const character = state.characters[id]
-      if (!character || character.factionId !== city.owner || character.location.kind !== 'city' || character.location.cityId !== city.id) {
+      if (
+        !character ||
+        character.factionId !== city.owner ||
+        character.location.kind !== 'city' ||
+        character.location.cityId !== city.id
+      ) {
         city.officials[role] = null
         warnings.push(city.name + ' 的' + role + '任命失效，已清除')
       }
     }
     if (!city.buildings || typeof city.buildings !== 'object') city.buildings = {}
     if (!Array.isArray(city.queue)) city.queue = []
+    if (!city.officials || typeof city.officials !== 'object') {
+      city.officials = { mayor: null, general: null, sheriff: null }
+    }
     if (!city.garrison || typeof city.garrison.militia !== 'number') city.garrison = { militia: 0 }
     if (city.upgrade && (typeof city.upgrade.remainingTurns !== 'number' || typeof city.upgrade.totalTurns !== 'number')) {
       city.upgrade = null
     }
     if (!city.upgrade || !city.owner) city.upgrade = null
-    city.population = Math.max(100, city.population)
-    city.loyalty = Math.max(0, Math.min(100, city.loyalty))
+    city.population = Math.max(100, Number(city.population) || 100)
+    city.loyalty = clamp(Number(city.loyalty) || 0, 0, 100)
   }
+
+  warnings.push(...ensureCharacterContent(state))
 
   for (const [id, character] of Object.entries(state.characters)) {
     if (character.factionId && !factionIds.has(character.factionId)) {
@@ -186,7 +326,19 @@ export function repairState(state: GameState): string[] {
       continue
     }
     legion.charIds = legion.charIds.filter((charId) => !!state.characters[charId])
-    if (legion.charIds.length === 0 && legion.militia <= 0) delete state.legions[id]
+    if (legion.charIds.length === 0 && legion.militia <= 0) {
+      delete state.legions[id]
+      continue
+    }
+    if (!Array.isArray(legion.path) || legion.path.length < 2) {
+      const from = state.cities[legion.fromCityId]
+      const to = state.cities[legion.targetCityId]
+      const path = from && to ? findPath(from.hex, to.hex) : null
+      legion.path = path && path.reachable ? path.path : from && to ? [from.hex, to.hex] : []
+      legion.moveCost = path?.cost ?? 0
+      if (!Number.isFinite(legion.arriveTurn)) legion.arriveTurn = state.turn + 1
+      if (!Number.isFinite(legion.departTurn)) legion.departTurn = state.turn
+    }
   }
 
   state.offers = (state.offers ?? []).filter((offer) => {
@@ -195,19 +347,19 @@ export function repairState(state: GameState): string[] {
   })
 
   for (const faction of Object.values(state.factions)) {
-    faction.resources.stone = Math.max(0, faction.resources.stone)
-    faction.resources.food = Math.max(0, faction.resources.food)
-    if (!faction.resources.materials) faction.resources.materials = {}
-    const materials = faction.resources.materials
-    for (const key of Object.keys(materials)) {
-      const tier = Number(key)
-      const amount = Math.max(0, Math.floor(Number(materials[Number(key)]) || 0))
-      delete materials[Number(key)]
-      if (Number.isFinite(tier) && tier > 0 && tier <= 5) materials[tier] = amount
-    }
+    faction.resources.stone = Math.max(0, Number(faction.resources.stone) || 0)
+    faction.resources.food = Math.max(0, Number(faction.resources.food) || 0)
+    faction.resources.reputation = clamp(Number(faction.resources.reputation) || 0, 0, 100)
+    faction.resources.materials = normalizeMaterialStock(faction.resources.materials)
+    faction.inventory = Array.isArray(faction.inventory) ? faction.inventory : []
+    if (!faction.disposition) faction.disposition = faction.isPlayer ? 'friendly' : 'neutral'
+    if (typeof faction.bio !== 'string') faction.bio = ''
   }
 
   warnings.push(...repairDungeons(state))
+  warnings.push(...repairSites(state))
+  warnings.push(...repairDiplomacy(state))
+  warnings.push(...repairAlliances(state))
   warnings.push(...repairItems(state))
   warnings.push(...repairCharacterExtras(state))
 
@@ -224,13 +376,128 @@ export function repairState(state: GameState): string[] {
       breakthroughsFailed: 0,
       dungeonsCleared: 0,
       itemsCrafted: 0,
+      alliancesFormed: 0,
+      electionsWon: 0,
+      peaceMade: 0,
+      materialsGathered: 0,
     }
   } else {
     state.stats.dungeonsCleared = state.stats.dungeonsCleared ?? 0
     state.stats.itemsCrafted = state.stats.itemsCrafted ?? 0
+    state.stats.alliancesFormed = state.stats.alliancesFormed ?? 0
+    state.stats.electionsWon = state.stats.electionsWon ?? 0
+    state.stats.peaceMade = state.stats.peaceMade ?? 0
+    state.stats.materialsGathered = state.stats.materialsGathered ?? 0
   }
   if (typeof state.autoBreakthrough !== 'boolean') state.autoBreakthrough = true
+  if (!computeModeModifiers(state.mode).autoBreakthroughAllowed) state.autoBreakthrough = false
+  if (typeof state.seq !== 'number') state.seq = 100
 
+  return warnings
+}
+
+function ensureFactionContent(state: GameState): string[] {
+  const warnings: string[] = []
+  const mods = computeModeModifiers(state.mode)
+  for (const seed of FACTION_SEEDS) {
+    if (state.factions[seed.id]) continue
+    const startMultiplier = seed.isPlayer ? mods.playerStart : mods.aiStart
+    const faction: Faction = {
+      id: seed.id,
+      name: seed.name,
+      seal: seed.seal,
+      color: seed.color,
+      isPlayer: seed.isPlayer,
+      disposition: seed.disposition,
+      resources: {
+        stone: Math.round(seed.stone * startMultiplier),
+        food: Math.round(seed.food * startMultiplier),
+        materials: { ...seed.materials },
+        faith: 0,
+        reputation: 30,
+      },
+      inventory: [],
+      ai: seed.persona ? { persona: seed.persona, aggression: seed.aggression } : null,
+      alive: true,
+      foundedYear: seed.foundedYear,
+      motto: seed.motto,
+      bio: seed.bio,
+    }
+    state.factions[faction.id] = faction
+    warnings.push('新增势力「' + seed.name + '」已加入天下')
+  }
+  return warnings
+}
+
+function ensureCityContent(state: GameState): string[] {
+  const warnings: string[] = []
+  for (const seed of CITY_SEEDS) {
+    const existing = state.cities[seed.id]
+    if (existing) {
+      existing.hex = { ...seed.hex }
+      existing.terrain = terrainAtHex(seed.hex)
+      existing.region = regionAtHex(seed.hex).name
+      existing.population = Math.max(100, Math.min(existing.population, 1_500_000))
+      continue
+    }
+    const city: City = {
+      id: seed.id,
+      name: seed.name,
+      level: seed.level,
+      hex: { ...seed.hex },
+      terrain: terrainAtHex(seed.hex),
+      owner: seed.owner,
+      population: seed.population,
+      loyalty: seed.loyalty,
+      buildings: { ...seed.buildings },
+      queue: [],
+      upgrade: null,
+      taxRate: seed.taxRate,
+      officials: { mayor: null, general: null, sheriff: null },
+      garrison: { militia: seed.militia },
+      detectProgress: 0,
+      specialty: seed.specialty,
+      flavor: seed.flavor,
+      isCapital: seed.isCapital ?? false,
+      foundedYear: -200,
+      region: regionAtHex(seed.hex).name,
+    }
+    state.cities[city.id] = city
+    warnings.push('新增城池「' + seed.name + '」已加入地图')
+  }
+  return warnings
+}
+
+function ensureCharacterContent(state: GameState): string[] {
+  const warnings: string[] = []
+  for (const seed of CHARACTER_SEEDS) {
+    if (state.characters[seed.id]) continue
+    const city = state.cities[seed.cityId]
+    if (!city) continue
+    state.characters[seed.id] = {
+      id: seed.id,
+      name: seed.name,
+      factionId: city.owner,
+      location: { kind: 'city', cityId: seed.cityId },
+      realm: seed.realm,
+      stage: seed.stage,
+      exp: 0,
+      age: seed.age,
+      loyalty: seed.loyalty,
+      root: seed.root,
+      comprehension: seed.comprehension,
+      traits: [...seed.traits],
+      injuredUntilTurn: 0,
+      equipment: {},
+      bonus: { powerPct: 0, cultPct: 0, breakBonus: 0, lifespan: 0 },
+      buffs: [],
+      expeditionTurn: 0,
+      history: [{ turn: state.turn, year: 1, text: '已在宗门名册之中' }],
+      bio: seed.bio,
+      originCityId: seed.cityId,
+    }
+    warnings.push('新增人物「' + seed.name + '」已加入 ' + city.name)
+  }
   return warnings
 }
 
@@ -251,8 +518,99 @@ function repairDungeons(state: GameState): string[] {
     dungeon.name = seed.name
     dungeon.hex = { ...seed.hex }
     dungeon.tier = seed.tier
+    dungeon.lootKind = seed.lootKind
     dungeon.cooldownUntilTurn = Number.isFinite(dungeon.cooldownUntilTurn) ? Math.max(0, dungeon.cooldownUntilTurn) : 0
     dungeon.clears = Number.isFinite(dungeon.clears) ? Math.max(0, dungeon.clears) : 0
+  }
+  return warnings
+}
+
+function repairSites(state: GameState): string[] {
+  const warnings: string[] = []
+  if (!state.sites || typeof state.sites !== 'object') state.sites = {}
+  for (const seed of SITE_SEEDS) {
+    const site = state.sites[seed.id]
+    if (!site) {
+      state.sites[seed.id] = { ...seed, hex: { ...seed.hex } }
+      warnings.push('资源点「' + seed.name + '」缺失，已补齐')
+      continue
+    }
+    site.hex = { ...seed.hex }
+    site.tier = seed.tier
+    site.kind = seed.kind
+    site.name = seed.name
+  }
+  return warnings
+}
+
+function repairDiplomacy(state: GameState): string[] {
+  const warnings: string[] = []
+  const factionIds = Object.keys(state.factions)
+  const defaults = buildInitialRelations()
+  for (const a of factionIds) {
+    for (const b of factionIds) {
+      if (a >= b) continue
+      const key = relationKey(a, b)
+      const existing = state.diplomacy[key]
+      if (existing) {
+        existing.relation = clamp(Number(existing.relation) || 0, -100, 100)
+        if (existing.status !== 'war' && existing.status !== 'peace') existing.status = 'peace'
+        existing.truceUntilTurn = Math.max(0, Number(existing.truceUntilTurn) || 0)
+        existing.warStartTurn = Math.max(0, Number(existing.warStartTurn) || 0)
+        continue
+      }
+      const initialWar = INITIAL_WARS.some(([x, y]) => relationKey(x, y) === key)
+      const pair: DiploPair = {
+        relation: Math.min(defaults[key] ?? 0, initialWar ? -30 : 100),
+        status: initialWar ? 'war' : 'peace',
+        truceUntilTurn: 0,
+        warStartTurn: initialWar ? 1 : 0,
+      }
+      state.diplomacy[key] = pair
+    }
+  }
+  // 清理不存在的势力键
+  for (const key of Object.keys(state.diplomacy)) {
+    const [a, b] = key.split('|')
+    if (!a || !b || !state.factions[a] || !state.factions[b]) delete state.diplomacy[key]
+  }
+  state.diplomacyOffers = state.diplomacyOffers.filter((offer) => {
+    return (
+      offer &&
+      offer.toFactionId === state.playerId &&
+      !!state.factions[offer.fromFactionId]?.alive &&
+      (offer.expiresTurn ?? 0) >= state.turn
+    )
+  })
+  if (!Array.isArray(state.diplomacyOffers)) state.diplomacyOffers = []
+  return warnings
+}
+
+function repairAlliances(state: GameState): string[] {
+  const warnings: string[] = []
+  for (const [id, alliance] of Object.entries(state.alliances)) {
+    if (!alliance || !Array.isArray(alliance.members)) {
+      delete state.alliances[id]
+      warnings.push('一个联盟数据损坏，已移除')
+      continue
+    }
+    alliance.members = alliance.members.filter((factionId) => !!state.factions[factionId])
+    if (alliance.members.length <= 1) {
+      delete state.alliances[id]
+      warnings.push('联盟「' + (alliance.name ?? id) + '」成员不足，已解散')
+      continue
+    }
+    if (!alliance.members.includes(alliance.leaderId)) {
+      alliance.leaderId = alliance.members[0]
+      warnings.push('联盟「' + alliance.name + '」盟主失效，已临时推举 ' + (state.factions[alliance.leaderId]?.name ?? alliance.leaderId))
+    }
+    if (!alliance.campaignBonus || typeof alliance.campaignBonus !== 'object') alliance.campaignBonus = {}
+    if (!alliance.votes || typeof alliance.votes !== 'object') alliance.votes = {}
+    if (!Number.isFinite(alliance.electionDueTurn)) alliance.electionDueTurn = state.turn + 10
+    if (alliance.targetCityId && !state.cities[alliance.targetCityId]) alliance.targetCityId = null
+    let rename = alliance.name
+    if (typeof rename !== 'string' || rename.length === 0) rename = '青岚盟'
+    alliance.name = rename
   }
   return warnings
 }
@@ -290,7 +648,7 @@ function repairCharacterExtras(state: GameState): string[] {
       const id = character.equipment[slot]
       if (!id) continue
       const item = state.items[id]
-      const recipe = item ? recipeOf(item.recipeKey) : null
+      const recipe = item ? RECIPE_BY_KEY[item.recipeKey] : null
       if (!item || item.factionId !== character.factionId || !recipe || recipe.kind !== slot) {
         delete character.equipment[slot]
         warnings.push(character.name + ' 的装备失效，已卸下')

@@ -55,6 +55,16 @@ async function evaluate(expression) {
   return response.result?.result?.value
 }
 
+async function waitReady(timeout = 20000) {
+  const start = Date.now()
+  while (Date.now() - start < timeout) {
+    const ready = await evaluate("!!document.querySelector('.topbar') && document.querySelectorAll('.city-node').length > 0")
+    if (ready) return true
+    await wait(300)
+  }
+  return false
+}
+
 async function shot(name) {
   const image = await send('Page.captureScreenshot', { format: 'png' })
   writeFileSync('docs/screenshots/' + name, Buffer.from(image.result.data, 'base64'))
@@ -108,7 +118,11 @@ await send('Runtime.enable')
 await send('Page.enable')
 await evaluate('localStorage.clear()')
 await evaluate('location.reload()')
-await wait(1600)
+await waitReady()
+if (await evaluate("!!document.querySelector('.start-layer')")) {
+  await evaluate("document.querySelector('.start-footer .btn')?.click()")
+  await wait(1200)
+}
 
 check('页面已加载', (await evaluate('document.title')) === '九仙劫', await evaluate('document.title'))
 await shot('v02-map.png')
@@ -129,7 +143,7 @@ const seeded = await evaluate(`(() => {
   return true
 })()`)
 await evaluate('location.reload()')
-await wait(1600)
+await waitReady()
 check('可注入圆满弟子用于验证一键突破', seeded === true)
 const readyText = await evaluate("document.body.innerText.includes('待手动') || document.body.innerText.includes('一键突破')")
 check('左栏能识别修为圆满弟子', readyText)
@@ -309,7 +323,7 @@ const rosterSeeded = await evaluate(`(() => {
   return names.length
 })()`)
 await evaluate('location.reload()')
-await wait(1600)
+await waitReady()
 await openOwnCitySheet()
 const roster = await evaluate(`(() => {
   const list = document.querySelector('.sheet.city .roster-list')
@@ -356,7 +370,7 @@ const logSeeded = await evaluate(`(() => {
   return true
 })()`)
 await evaluate('location.reload()')
-await wait(1400)
+await waitReady()
 const footer = await evaluate(`(() => {
   const bar = document.querySelector('.bottombar')
   const rows = [...document.querySelectorAll('.log > div')]

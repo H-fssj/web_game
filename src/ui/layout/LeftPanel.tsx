@@ -2,13 +2,16 @@
 import { useGameStore } from '../../store/gameStore'
 import {
   autoBreakthroughList,
-  charPower,
+  diplomacyRows,
   dungeonPreview,
   factionSummary,
   manualBreakthroughList,
+  stanceName,
   victoryProgress,
 } from '../../core/selectors'
 import { REALMS, realmLabel } from '../../core/data/realms'
+import { tierTotals } from '../../core/data/materials'
+import { allianceOf } from '../../core/diplomacy'
 import { fmtInt, fmtSigned } from '../../core/format'
 import { Bar, Empty, KV, ListRow, Section } from '../components/Basics'
 import { Btn } from '../components/Controls'
@@ -22,6 +25,10 @@ export function LeftPanel() {
   const playerId = game.playerId
   const summary = factionSummary(game, playerId)
   const victory = victoryProgress(game)
+  const alliance = allianceOf(game, playerId)
+  const playerMaterials = game.factions[playerId].resources.materials
+  const materialTotals = tierTotals(playerMaterials)
+  const totalMaterials = Object.values(playerMaterials).reduce((sum, amount) => sum + amount, 0)
   const ownedCities = Object.values(game.cities).filter((city) => city.owner === playerId)
   const buildOrders = ownedCities.flatMap((city) =>
     city.queue.map((order) => ({ city, order })),
@@ -34,7 +41,6 @@ export function LeftPanel() {
   const autoCount = game.autoBreakthrough ? auto.length : 0
   const upgrades = ownedCities.filter((city) => city.upgrade)
 
-  const factions = Object.values(game.factions)
   const neutralCities = Object.values(game.cities).filter((city) => !city.owner).length
   const capital = ownedCities.find((city) => city.isCapital) ?? ownedCities[0] ?? null
   const characters = Object.values(game.characters).filter((character) => character.factionId === playerId)
@@ -60,12 +66,38 @@ export function LeftPanel() {
       </Section>
 
       <Section title="胜利进度">
-        <KV k="九仙降世" v="0 / 9" title="v0.3 开放" />
-        <Bar value={0} tone="gold" />
+        <KV k="盟主共主" v={victory.hegemony.current + ' / ' + victory.hegemony.total} tone={victory.hegemony.leader ? 'gold' : undefined} />
+        <Bar value={victory.hegemony.current / Math.max(1, victory.hegemony.total)} tone="gold" />
+        <div style={{ fontSize: 10, color: 'var(--muted)', lineHeight: 1.6, marginBottom: 6 }}>
+          {victory.hegemony.enabled
+            ? victory.hegemony.leader
+              ? '你为盟主：联盟控制六域且你占其中一半以上即胜利'
+              : '需先当选盟主，联盟控制六域'
+            : '「铁血征服」已关闭联盟胜利线'}
+        </div>
         <KV k="统一征服" v={victory.conquest.current + ' / ' + victory.conquest.total} />
-        <Bar value={victory.conquest.current / victory.conquest.total} />
-        <KV k="邪祭圣器" v="0 / 3" title="v0.3 开放" />
-        <Bar value={0} tone="red" />
+        <Bar value={victory.conquest.current / Math.max(1, victory.conquest.total)} />
+      </Section>
+
+      <Section title="外交来使" note={game.diplomacyOffers.length + ' 封'}>
+        {game.diplomacyOffers.length === 0 ? <Empty>暂无来使</Empty> : null}
+        {game.diplomacyOffers.slice(0, 3).map((offer) => (
+          <div className="diplo-mini" key={offer.id}>
+            <div className="diplo-mini-head">
+              <b>{game.factions[offer.fromFactionId]?.name ?? '来使'}</b>
+              <span>{offer.kind === 'alliance' ? '结盟' : '停战'}</span>
+            </div>
+            <div className="diplo-mini-note">{offer.note}</div>
+            <div className="btnrow">
+              <Btn size="sm" tone="gold" onClick={() => dispatch({ kind: 'acceptDiploOffer', offerId: offer.id })}>
+                接受
+              </Btn>
+              <Btn size="sm" tone="dim" onClick={() => dispatch({ kind: 'rejectDiploOffer', offerId: offer.id })}>
+                拒绝
+              </Btn>
+            </div>
+          </div>
+        ))}
       </Section>
 
       <Section title="待决事务" note={todoCount}>
@@ -175,25 +207,43 @@ export function LeftPanel() {
       </Section>
 
       <Section title="诸方势力">
-        {factions.map((faction) => {
-          const factionPower = Object.values(game.characters)
-            .filter((character) => character.factionId === faction.id)
-            .reduce((sum, character) => sum + charPower(game, character), 0)
-          const cities = Object.values(game.cities).filter((city) => city.owner === faction.id).length
-          return (
-            <div className="faction-row" key={faction.id}>
-              <span className="flag" style={{ background: faction.color }} />
-              <b>{faction.name}</b>
-              <span>
-                {cities} 城 · {fmtInt(factionPower)}
-              </span>
-            </div>
-          )
-        })}
+        {diplomacyRows(game).map((row) => (
+          <div className="faction-row" key={row.factionId}>
+            <span className="flag" style={{ background: row.color }} />
+            <b>{row.name}</b>
+            <span>
+              {stanceName(row.stance)} · {row.relation > 0 ? '+' : ''}
+              {Math.round(row.relation)} · {row.cities} 城
+            </span>
+          </div>
+        ))}
         <div className="faction-row">
           <span className="flag" style={{ background: '#5c6660' }} />
-          <b>散修联盟</b>
+          <b>无主之地</b>
           <span>{neutralCities} 城 · 中立</span>
+        </div>
+        {alliance ? (
+          <div className="faction-row">
+            <span className="flag" style={{ background: '#c9a961' }} />
+            <b>{alliance.name}</b>
+            <span>
+              盟主 {game.factions[alliance.leaderId]?.name ?? '—'} · {alliance.members.length} 家
+            </span>
+          </div>
+        ) : null}
+      </Section>
+
+      <Section title="材料仓库" note={fmtInt(totalMaterials)}>
+        {[5, 4, 3, 2, 1].map((tier) => (
+          <KV key={tier} k={tier + ' 阶材料'} v={fmtInt(materialTotals[tier] ?? 0)} />
+        ))}
+        <div className="btnrow" style={{ padding: '8px 0 0' }}>
+          <Btn tone="gold" onClick={() => openModal({ kind: 'warehouse' })}>
+            打开材料仓库
+          </Btn>
+        </div>
+        <div style={{ marginTop: 8, fontSize: 10, color: 'var(--muted)', lineHeight: 1.7 }}>
+          灵草 / 矿石 / 兽材 / 灵玉 / 遗物共 25 种；可在仓库查看来源、按阶筛选与坊市买卖。
         </div>
       </Section>
 

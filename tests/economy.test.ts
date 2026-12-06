@@ -27,7 +27,7 @@ describe('经济结算', () => {
 
   it('资源点归属于最近的自有城池', () => {
     const state = newGame()
-    const site = state.sites.s4
+    const site = state.sites.s36
     expect(siteOwner(state, site)).toBe('luoxia')
   })
 

@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { useGameStore } from '../../store/gameStore'
 import { charPower, cityDefensePower, factionName } from '../../core/selectors'
+import { areAllied, isAtWar } from '../../core/diplomacy'
 import { charactersInCity } from '../../core/state'
 import { travelTurns } from '../../core/sim/movement'
 import { hexDistance } from '../../core/hex'
@@ -18,13 +19,18 @@ export function AttackScreen({ fromCityId, initialTargetId }: { fromCityId: stri
   const garrison = from ? charactersInCity(game, from.id).sort((a, b) => charPower(game, b) - charPower(game, a)) : []
   const targets = from
     ? Object.values(game.cities)
-        .filter((city) => city.owner !== game.playerId)
+        .filter(
+          (city) =>
+            city.owner !== game.playerId &&
+            (!city.owner || (isAtWar(game, game.playerId, city.owner) && !areAllied(game, game.playerId, city.owner))),
+        )
         .map((city) => ({
           city,
           distance: hexDistance(from.hex, city.hex),
           defense: cityDefensePower(game, city),
           eta: travelTurns(game, from.id, city.id),
         }))
+        .filter((target) => target.eta < 999)
         .sort((a, b) => a.distance - b.distance)
     : []
 
