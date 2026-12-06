@@ -1,6 +1,6 @@
 {
   "name": "jiuxianjie",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "description": "九仙劫 —— 浏览器端单机修仙 4X（回合制大战略）",
@@ -16,7 +16,8 @@
     "smoke:v02": "node scripts/smoke-v02.mjs",
     "smoke:v03": "node scripts/smoke-v03.mjs",
     "smoke:v04": "node scripts/smoke-v04.mjs",
-    "smoke:v05": "node scripts/smoke-v05.mjs"
+    "smoke:v05": "node scripts/smoke-v05.mjs",
+    "smoke:v06": "node scripts/smoke-v06.mjs"
   },
   "dependencies": {
     "react": "19.1.0",

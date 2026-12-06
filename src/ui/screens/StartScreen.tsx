@@ -1,13 +1,16 @@
 /** 开局页：难度、特殊条件、随机种子与修正摘要 */
 import { useMemo, useState } from 'react'
 import { useGameStore } from '../../store/gameStore'
-import type { DifficultyKey, GameMode, SpecialConditionKey } from '../../core/types'
+import type { DifficultyKey, GameMode, GameModeType, SpecialConditionKey } from '../../core/types'
 import {
   DIFFICULTIES,
   DIFFICULTY_KEYS,
+  MODE_TYPE_DESCS,
+  MODE_TYPE_NAMES,
   SPECIAL_CONDITIONS,
   SPECIAL_CONDITION_KEYS,
   computeModeModifiers,
+  turnLimitLabel,
 } from '../../core/data/modes'
 import { hashSeed } from '../../core/rng'
 import { fmtPct } from '../../core/format'
@@ -29,7 +32,7 @@ const MOD_ROWS: Array<{ key: keyof ReturnType<typeof computeModeModifiers>; labe
 ]
 
 function fmtMod(value: number, kind: 'pct' | 'num' | 'signed'): string {
-  if (kind === 'num') return String(Math.round(value))
+  if (kind === 'num') return value > 0 ? String(Math.round(value)) : '无限制'
   if (kind === 'signed') return (value >= 0 ? '+' : '') + Math.round(value) + '%'
   return fmtPct(value, 0)
 }
@@ -38,12 +41,13 @@ export function StartScreen() {
   const game = useGameStore((state) => state.game)
   const newGame = useGameStore((state) => state.newGame)
   const closeStartScreen = useGameStore((state) => state.closeStartScreen)
+  const [modeType, setModeType] = useState<GameModeType>(game.mode.modeType ?? 'challenge')
   const [difficulty, setDifficulty] = useState<DifficultyKey>(game.mode.difficulty)
   const [conditions, setConditions] = useState<SpecialConditionKey[]>([...game.mode.conditions])
   const [seedText, setSeedText] = useState('')
 
-  const mode: GameMode = { difficulty, conditions }
-  const mods = useMemo(() => computeModeModifiers(mode), [difficulty, conditions])
+  const mode: GameMode = { modeType, difficulty, conditions }
+  const mods = useMemo(() => computeModeModifiers(mode), [modeType, difficulty, conditions])
   const score = DIFFICULTIES[difficulty].scoreMultiplier + conditions.reduce((sum, key) => sum + SPECIAL_CONDITIONS[key].score, 0)
   const canResume = game.turn > 1 || game.stats.battles > 0 || game.log.length > 6
 
@@ -60,17 +64,47 @@ export function StartScreen() {
     <div className="start-layer">
       <div className="start-panel scroll">
         <div className="start-head">
-          <div className="kicker">浏览器单机修仙 4X · v0.5</div>
+          <div className="kicker">浏览器单机修仙 4X · v0.6</div>
           <h1>九仙劫</h1>
           <p>
-            八域大地图、十二方势力、逐格行军与军团拦截、宗门内部权斗、六条胜利线。
-            先定难度，再选条件——每一条都会真实进入结算。
+            十二域 120×76 大地图、六十六城、十二方势力；补给线与截粮道、符箓法宝、功法、
+            宗门国策与人物线、六条胜利线。先选模式，再定难度与条件——每一条都会真实进入结算。
           </p>
         </div>
 
         <div className="start-section">
           <div className="start-section-head">
-            <h3>一、难度</h3>
+            <h3>一、模式</h3>
+            <span>挑战有时限，无尽可长期经营；两种模式都可自选特殊条件</span>
+          </div>
+          <div className="diff-grid">
+            {(['challenge', 'endless'] as GameModeType[]).map((key) => (
+              <button
+                key={key}
+                type="button"
+                className={'diff-card' + (key === modeType ? ' on' : '')}
+                onClick={() => setModeType(key)}
+              >
+                <div className="diff-top">
+                  <b>{MODE_TYPE_NAMES[key]}</b>
+                  <span className="diff-score">{key === 'challenge' ? '四档难度' : '无回合上限'}</span>
+                </div>
+                <div className="diff-tag">
+                  {key === 'challenge' ? '在期限内定鼎八域' : '不设期限，慢火熬天下'}
+                </div>
+                <div className="diff-desc">{MODE_TYPE_DESCS[key]}</div>
+                <div className="diff-meta">
+                  <span>{key === 'challenge' ? '160–200 回合' : '无限制'}</span>
+                  <span>特殊条件可选</span>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="start-section">
+          <div className="start-section-head">
+            <h3>二、难度</h3>
             <span>四档乘数可查，不存在隐藏规则</span>
           </div>
           <div className="diff-grid">
@@ -94,7 +128,7 @@ export function StartScreen() {
                     <span>收入 {fmtPct(def.playerIncome, 0)}</span>
                     <span>修炼 {fmtPct(def.playerCult, 0)}</span>
                     <span>AI 侵略 {fmtPct(def.aiAggression, 0)}</span>
-                    <span>{def.maxTurns} 回合</span>
+                    <span>{modeType === 'endless' ? '无回合上限' : def.maxTurns + ' 回合'}</span>
                   </div>
                 </button>
               )
@@ -104,8 +138,8 @@ export function StartScreen() {
 
         <div className="start-section">
           <div className="start-section-head">
-            <h3>二、特殊条件</h3>
-            <span>可多选；每项都会改变一局的核心变量</span>
+            <h3>三、特殊条件</h3>
+            <span>挑战 / 无尽均可多选；每项都会改变一局的核心变量</span>
           </div>
           <div className="cond-grid">
             {SPECIAL_CONDITION_KEYS.map((key) => {
@@ -132,8 +166,8 @@ export function StartScreen() {
 
         <div className="start-section">
           <div className="start-section-head">
-            <h3>三、本局修正与种子</h3>
-            <span>当前：{DIFFICULTIES[difficulty].name}{conditions.length > 0 ? ' · ' + conditions.map((key) => SPECIAL_CONDITIONS[key].name).join('、') : ''}</span>
+            <h3>四、本局修正与种子</h3>
+            <span>当前：{MODE_TYPE_NAMES[modeType]} · {DIFFICULTIES[difficulty].name}{conditions.length > 0 ? ' · ' + conditions.map((key) => SPECIAL_CONDITIONS[key].name).join('、') : ''}</span>
           </div>
           <div className="mode-summary">
             <div className="mode-mods">
@@ -173,10 +207,10 @@ export function StartScreen() {
 
         <div className="start-footer">
           <div className="start-footer-mode">
-            <b>{DIFFICULTIES[difficulty].name}</b>
+            <b>{MODE_TYPE_NAMES[modeType]} · {DIFFICULTIES[difficulty].name}</b>
             <span>
               {conditions.length > 0 ? conditions.map((key) => SPECIAL_CONDITIONS[key].name).join('、') : '无特殊条件'}
-              {' · 挑战倍率 ×' + score.toFixed(2)}
+              {' · ' + turnLimitLabel(mods.maxTurns) + ' · 挑战倍率 ×' + score.toFixed(2)}
             </span>
           </div>
           <div className="btnrow">

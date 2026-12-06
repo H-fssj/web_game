@@ -28,7 +28,7 @@ import {
   SECT_PURGE_INFLUENCE,
   SECT_PURGE_REPUTATION,
 } from '../data/sects'
-import { charPower } from '../selectors'
+import { activeSectPolicy, charPower } from '../selectors'
 import { nextFloat } from '../rng'
 import { addHistory, evacuateCity } from './characters'
 import { addLog } from './log'
@@ -178,6 +178,8 @@ export function runSectPoliticsTurn(state: GameState): string[] {
     if (average < 50) unrestDelta += 1.4
     if (politics.cliques[dominant] > 55) unrestDelta += 0.5
     if (politics.authority > 70) unrestDelta -= 1.1
+    const policy = activeSectPolicy(state, faction.id)
+    if (policy) unrestDelta += policy.effects.unrestPerTurn ?? 0
     politics.unrest = Math.max(0, Math.min(100, politics.unrest + unrestDelta))
 
     if (

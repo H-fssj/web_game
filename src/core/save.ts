@@ -26,6 +26,9 @@ import { FACTION_SEEDS, INITIAL_WARS, buildInitialRelations, relationKey } from 
 import { MATERIALS, MATERIAL_KINDS, materialIdsOf } from './data/materials'
 import { DEFAULT_MODE, computeModeModifiers, normalizeMode } from './data/modes'
 import { cliqueForCharacter, initialSectPolitics, stableRoll } from './data/sects'
+import { TECHNIQUES, initialTechniqueFor, techniqueSlots } from './data/techniques'
+import { SECT_POLICIES } from './data/policies'
+import { storylineOf } from './data/storylines'
 import { findPath } from './pathfinding'
 import { hexKey } from './hex'
 import { revealFogForFaction, visibleHexKeys } from './fog'
@@ -193,6 +196,50 @@ const MIGRATIONS: Record<number, (state: AnyState) => AnyState> = {
     }
     for (const city of Object.values(asRecord(next.cities))) {
       city.ritualCooldownUntilTurn = 0
+    }
+    return next
+  },
+
+  /** v5 → v6：补给线、符箓/法宝/功法书、功法、国策、人物线、挑战/无尽模式 */
+  5: (state) => {
+    const next: AnyState = { ...state }
+    const mode = next.mode && typeof next.mode === 'object' ? (next.mode as AnyState) : {}
+    const modeType = mode.modeType === 'endless' ? 'endless' : 'challenge'
+    next.mode = {
+      modeType,
+      difficulty: mode.difficulty ?? 'normal',
+      conditions: Array.isArray(mode.conditions) ? mode.conditions : [],
+    }
+    next.maxTurns = modeType === 'endless' ? 0 : Number(next.maxTurns) || 180
+    const stats = next.stats && typeof next.stats === 'object' ? (next.stats as AnyState) : {}
+    next.stats = {
+      ...stats,
+      supplyRaids: 0,
+      supplyLosses: 0,
+      techniquesLearned: 0,
+      policiesEnacted: 0,
+      storylinesResolved: 0,
+    }
+    for (const character of Object.values(asRecord(next.characters))) {
+      const traits = Array.isArray(character.traits) ? (character.traits as string[]) : []
+      const root = (typeof character.root === 'string' ? character.root : 'mixed') as Parameters<typeof cliqueForCharacter>[1]
+      const id = typeof character.id === 'string' ? character.id : 'unknown'
+      const clique = character.clique ?? cliqueForCharacter(traits as Parameters<typeof cliqueForCharacter>[0], root, stableRoll(id))
+      character.clique = clique
+      const realm = Number(character.realm) || 1
+      const initial = initialTechniqueFor(clique as Parameters<typeof initialTechniqueFor>[0], realm, id)
+      character.techniques = initial ? [initial] : []
+    }
+    for (const legion of Object.values(asRecord(next.legions))) {
+      legion.supply = 100
+    }
+    for (const faction of Object.values(asRecord(next.factions))) {
+      const politics = faction.politics && typeof faction.politics === 'object' ? (faction.politics as AnyState) : {}
+      politics.policy = null
+      politics.policyUntilTurn = 0
+      politics.storyline = null
+      politics.completedStorylines = []
+      faction.politics = politics
     }
     return next
   },
@@ -474,8 +521,9 @@ export function repairState(state: GameState): string[] {
       if (!Number.isFinite(legion.departTurn)) legion.departTurn = state.turn
     }
     legion.pathIndex = Math.max(0, Math.min(Math.max(0, legion.path.length - 1), Math.floor(Number(legion.pathIndex) || 0)))
-    if (legion.stance !== 'intercept') legion.stance = 'march'
+    if (legion.stance !== 'intercept' && legion.stance !== 'raid') legion.stance = 'march'
     if (legion.interceptTargetId && !state.legions[legion.interceptTargetId]) legion.interceptTargetId = null
+    legion.supply = clamp(Number(legion.supply ?? 100) || 0, 0, 100)
   }
 
   // v0.4：补齐迷雾与首份情报；正常新档不会新增任何格，旧档则从城池视野重新点亮
@@ -539,6 +587,11 @@ export function repairState(state: GameState): string[] {
       purges: 0,
       sacrificeBacklashes: 0,
       ascensions: 0,
+      supplyRaids: 0,
+      supplyLosses: 0,
+      techniquesLearned: 0,
+      policiesEnacted: 0,
+      storylinesResolved: 0,
     }
   } else {
     state.stats.dungeonsCleared = state.stats.dungeonsCleared ?? 0
@@ -554,6 +607,11 @@ export function repairState(state: GameState): string[] {
     state.stats.purges = state.stats.purges ?? 0
     state.stats.sacrificeBacklashes = state.stats.sacrificeBacklashes ?? 0
     state.stats.ascensions = state.stats.ascensions ?? 0
+    state.stats.supplyRaids = state.stats.supplyRaids ?? 0
+    state.stats.supplyLosses = state.stats.supplyLosses ?? 0
+    state.stats.techniquesLearned = state.stats.techniquesLearned ?? 0
+    state.stats.policiesEnacted = state.stats.policiesEnacted ?? 0
+    state.stats.storylinesResolved = state.stats.storylinesResolved ?? 0
   }
   if (typeof state.autoBreakthrough !== 'boolean') state.autoBreakthrough = true
   if (!computeModeModifiers(state.mode).autoBreakthroughAllowed) state.autoBreakthrough = false
@@ -642,6 +700,8 @@ function ensureCharacterContent(state: GameState): string[] {
     if (state.characters[seed.id]) continue
     const city = state.cities[seed.cityId]
     if (!city) continue
+    const seedClique = cliqueForCharacter(seed.traits, seed.root, stableRoll(seed.id))
+    const seedTechnique = initialTechniqueFor(seedClique, seed.realm, seed.id)
     state.characters[seed.id] = {
       id: seed.id,
       name: seed.name,
@@ -655,7 +715,8 @@ function ensureCharacterContent(state: GameState): string[] {
       root: seed.root,
       comprehension: seed.comprehension,
       traits: [...seed.traits],
-      clique: cliqueForCharacter(seed.traits, seed.root, stableRoll(seed.id)),
+      clique: seedClique,
+      techniques: seedTechnique ? [seedTechnique] : [],
       injuredUntilTurn: 0,
       equipment: {},
       bonus: { powerPct: 0, cultPct: 0, breakBonus: 0, lifespan: 0 },
@@ -732,6 +793,27 @@ function repairPolitics(state: GameState): string[] {
     politics.appeasements = Math.max(0, Number(politics.appeasements) || 0)
     politics.lastTurn = Math.max(0, Number(politics.lastTurn) || 0)
     politics.lastCoupTurn = Math.max(0, Number(politics.lastCoupTurn) || 0)
+    if (politics.policy && !SECT_POLICIES[politics.policy]) politics.policy = null
+    politics.policyUntilTurn = Math.max(0, Number(politics.policyUntilTurn) || 0)
+    if (!politics.policy) politics.policyUntilTurn = 0
+    if (!Array.isArray(politics.completedStorylines)) politics.completedStorylines = []
+    if (politics.storyline) {
+      const active = politics.storyline as unknown as Record<string, unknown>
+      const def = storylineOf(typeof active.key === 'string' ? active.key : null)
+      const character = typeof active.characterId === 'string' ? state.characters[active.characterId] : null
+      if (!def || !character || character.factionId !== faction.id || !Number.isFinite(active.stage)) {
+        politics.storyline = null
+        warnings.push(faction.name + ' 的人物线记录损坏，已清除')
+      } else {
+        politics.storyline = {
+          key: def.key,
+          characterId: character.id,
+          stage: Math.max(0, Math.min(def.stages.length - 1, Math.floor(Number(active.stage) || 0))),
+          startedTurn: Math.max(0, Number(active.startedTurn) || 0),
+          choices: Array.isArray(active.choices) ? (active.choices as string[]) : [],
+        }
+      }
+    }
     if (politics.coup) {
       const validClique = ['sword', 'alchemy', 'law'].includes(politics.coup.clique)
       if (!validClique || !Number.isFinite(politics.coup.deadlineTurn)) {
@@ -910,8 +992,12 @@ function repairCharacterExtras(state: GameState): string[] {
     if (!Array.isArray(character.buffs)) character.buffs = []
     character.buffs = character.buffs.filter((buff) => buff && typeof buff.untilTurn === 'number')
     if (!Number.isFinite(character.expeditionTurn)) character.expeditionTurn = 0
+    if (!Array.isArray(character.techniques)) character.techniques = []
+    character.techniques = Array.from(
+      new Set(character.techniques.filter((key) => typeof key === 'string' && !!TECHNIQUES[key])),
+    ).slice(0, techniqueSlots(character.realm))
     if (!character.equipment || typeof character.equipment !== 'object') character.equipment = {}
-    for (const slot of ['weapon', 'armor', 'accessory'] as EquipSlot[]) {
+    for (const slot of ['weapon', 'armor', 'accessory', 'talisman', 'artifact'] as EquipSlot[]) {
       const id = character.equipment[slot]
       if (!id) continue
       const item = state.items[id]

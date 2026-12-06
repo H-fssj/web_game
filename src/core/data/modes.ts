@@ -4,7 +4,7 @@
  * 设计原则：难度不是隐藏规则，而是**一组可展示、可测试的乘数**。
  * 所有乘数由 computeModeModifiers 单点合并，经济 / 修行 / 战力 / 突破 / 事件 / AI 共用同一份结果。
  */
-import type { DifficultyKey, GameMode, SpecialConditionKey } from '../types'
+import type { DifficultyKey, GameMode, GameModeType, SpecialConditionKey } from '../types'
 
 export interface DifficultyDef {
   key: DifficultyKey
@@ -228,6 +228,8 @@ export const SPECIAL_CONDITION_KEYS: SpecialConditionKey[] = [
 ]
 
 export interface ModeModifiers {
+  /** 无尽模式：无回合上限，难度乘数仍生效 */
+  endless: boolean
   playerIncome: number
   aiIncome: number
   playerCult: number
@@ -252,11 +254,23 @@ export interface ModeModifiers {
   beastTide: boolean
 }
 
-export const DEFAULT_MODE: GameMode = { difficulty: 'normal', conditions: [] }
+export const DEFAULT_MODE: GameMode = { modeType: 'challenge', difficulty: 'normal', conditions: [] }
+
+export const MODE_TYPE_NAMES: Record<GameModeType, string> = {
+  challenge: '挑战模式',
+  endless: '无尽模式',
+}
+
+export const MODE_TYPE_DESCS: Record<GameModeType, string> = {
+  challenge: '四种难度各有回合上限（160–200 回合），在期限内达成任一胜利线；超时判负。',
+  endless: '不设回合上限，四档难度乘数照常生效；适合慢慢经营、长期博弈与测试极限 build。',
+}
 
 export function computeModeModifiers(mode: GameMode | null | undefined): ModeModifiers {
   const difficulty = DIFFICULTIES[mode?.difficulty ?? 'normal'] ?? DIFFICULTIES.normal
+  const endless = mode?.modeType === 'endless'
   const mods: ModeModifiers = {
+    endless,
     playerIncome: difficulty.playerIncome,
     aiIncome: difficulty.aiIncome,
     playerCult: difficulty.playerCult,
@@ -331,6 +345,7 @@ export function computeModeModifiers(mode: GameMode | null | undefined): ModeMod
         break
     }
   }
+  if (endless) mods.maxTurns = 0
   return mods
 }
 
@@ -342,19 +357,29 @@ export function conditionName(key: SpecialConditionKey): string {
   return SPECIAL_CONDITIONS[key]?.name ?? key
 }
 
+export function modeTypeName(modeType: GameModeType | undefined): string {
+  return MODE_TYPE_NAMES[modeType ?? 'challenge'] ?? MODE_TYPE_NAMES.challenge
+}
+
 export function modeName(mode: GameMode): string {
   const names = mode.conditions.map(conditionName)
   const conditionLabel =
     names.length === 0 ? '' : ' · ' + (names.length > 2 ? names.slice(0, 2).join('、') + ' 等 ' + names.length + ' 项' : names.join('、'))
-  return difficultyName(mode.difficulty) + conditionLabel
+  return modeTypeName(mode.modeType) + ' · ' + difficultyName(mode.difficulty) + conditionLabel
 }
 
-/** 把旧存档 / 缺失模式统一成合法结构 */
+/** 回合上限的展示文本；无尽模式没有上限 */
+export function turnLimitLabel(maxTurns: number): string {
+  return maxTurns > 0 ? maxTurns + ' 回合' : '无回合上限'
+}
+
+/** 把旧存档 / 缺失模式统一成合法结构；v0.5 及更早的存档一律视为挑战模式 */
 export function normalizeMode(mode: GameMode | null | undefined): GameMode {
   if (!mode || !DIFFICULTIES[mode.difficulty]) return { ...DEFAULT_MODE, conditions: [] }
+  const modeType: GameModeType = mode.modeType === 'endless' ? 'endless' : 'challenge'
   const conditions = Array.isArray(mode.conditions)
     ? Array.from(new Set(mode.conditions)).filter((key): key is SpecialConditionKey => !!SPECIAL_CONDITIONS[key])
     : []
-  return { difficulty: mode.difficulty, conditions }
+  return { modeType, difficulty: mode.difficulty, conditions }
 }
 

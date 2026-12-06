@@ -1,7 +1,7 @@
 /**
  * 青岚大陆 · 八域的地图种子数据。
  *
- * v0.5：72×46 大地图（3312 格），37 座城、56 个资源点、20 处秘境、12 家势力。
+ * v0.6：120×76 大地图（9120 格），12 域、66 座城、96 个资源点、28 处秘境、12 家势力。
  * 地形是**确定性生成**的（同一份代码永远得到同一张图）：先用噪声铺底，
  * 再叠加山脉、河流、湖泊、荒漠、沼泽、火山、灵脉、古战场，最后做**连通性修复**，
  * 保证任意两座城之间都存在可通行陆路（山峰/湖泊/海渊不可走，河流只能走渡口）。
@@ -10,11 +10,12 @@
  */
 import type { BuildingKey, CityLevel, CityId, FactionId, HexCoord, SiteKind, TerrainKey } from '../types'
 import { hexDistance, hexKey, hexLine, hexNeighbors } from '../hex'
+import { DUNGEON_SEEDS } from './dungeons'
 
-export const MAP_COLS = 72
-export const MAP_ROWS = 46
+export const MAP_COLS = 120
+export const MAP_ROWS = 76
 export const MAP_NAME = '青岚大陆'
-export const REGION_NAME = '东域八州'
+export const REGION_NAME = '东域十二州'
 
 export interface RegionDef {
   key: string
@@ -34,6 +35,11 @@ export const REGIONS: RegionDef[] = [
   { key: 'youhai', name: '幽海', center: { c: 51, r: 33 }, color: '#8a6fb0', desc: '海渊侵蚀的破碎海岸，古战场与幽冥教共生。' },
   { key: 'donghai', name: '东海', center: { c: 64, r: 20 }, color: '#4f9fb8', desc: '新拓的东海诸岛与海崖，太虚道宫与天机阁在此争渡。' },
   { key: 'nanhuang', name: '南荒', center: { c: 36, r: 42 }, color: '#b0603f', desc: '瘴雨蛮烟的最南端，血河宗与金乌商队沿赤水往来。' },
+  // v0.6：更东、更南的四域
+  { key: 'beiming', name: '北溟', center: { c: 88, r: 5 }, color: '#5f7fa8', desc: '极北冰海与浮岛，雪线以下的矿脉养活了玄天剑宗最远的边军。' },
+  { key: 'dongming', name: '东溟', center: { c: 100, r: 22 }, color: '#3f8fa8', desc: '东海之外的群岛与暗礁，太虚道宫、天机阁与散修盟在此争渡。' },
+  { key: 'yunzhou', name: '云州', center: { c: 96, r: 48 }, color: '#8a9fd0', desc: '云海翻涌的高原，古战场与旧仙台散落其间，是四战之地。' },
+  { key: 'nanming', name: '南溟', center: { c: 44, r: 66 }, color: '#4f8a8a', desc: '瘴海与火山交错的天涯，蛊兽、血修与沉船宝藏一同埋在黑水里。' },
 ]
 
 export function regionAtHex(hex: HexCoord): RegionDef {
@@ -661,6 +667,443 @@ export const CITY_SEEDS: CitySeed[] = [
     flavor: '西漠通往南荒的唯一隘口，风沙一年只停两个月。守隘的老兵说，隘口外面不是路，是命。',
     region: '西漠',
   },
+
+  // ---------------- v0.6 新拓：北溟 / 东溟 / 云州 / 南溟 ----------------
+  {
+    id: 'qingxi',
+    name: '青溪镇',
+    level: 2,
+    hex: { c: 36, r: 25 },
+    owner: 'qingxuan',
+    population: 26000,
+    loyalty: 78,
+    taxRate: 0.1,
+    buildings: { farm: 1, market: 1, school: 1, wall: 1 },
+    militia: 320,
+    specialty: '溪谷 · 灵田',
+    flavor: '天枢峰东南的溪谷小镇，溪水终年带着一丝灵气温润。青玄宗新收的弟子多在此习字。',
+    region: '中州',
+  },
+  {
+    id: 'cuizhu',
+    name: '翠竹峰',
+    level: 3,
+    hex: { c: 20, r: 21 },
+    owner: 'qingxuan',
+    population: 61000,
+    loyalty: 82,
+    taxRate: 0.1,
+    buildings: { manor: 1, farm: 2, school: 1, spirit: 1 },
+    militia: 520,
+    specialty: '竹峰 · 修炼 +10%',
+    flavor: '满山翠竹，风过如海。青玄宗女弟子多居此峰，竹下埋着历代剑侍的旧剑。',
+    region: '中州',
+  },
+  {
+    id: 'zhurong',
+    name: '祝融城',
+    level: 3,
+    hex: { c: 74, r: 26 },
+    owner: 'chixiao',
+    population: 68000,
+    loyalty: 76,
+    taxRate: 0.15,
+    buildings: { manor: 1, forge: 1, wall: 2, farm: 1 },
+    militia: 620,
+    specialty: '火城 · 炼器',
+    flavor: '赤霄阁东拓后的第一座大城，城下引地火，城上终年飘着炉烟。',
+    region: '东溟',
+  },
+  {
+    id: 'chiyan',
+    name: '赤焰堡',
+    level: 2,
+    hex: { c: 52, r: 17 },
+    owner: 'chixiao',
+    population: 24000,
+    loyalty: 72,
+    taxRate: 0.15,
+    buildings: { farm: 1, wall: 1, forge: 1 },
+    militia: 280,
+    specialty: '火堡 · 兵器',
+    flavor: '焚天城北面的小堡，专为赤霄阁打造制式灵刀。堡里的孩子先学握锤，再学握笔。',
+    region: '东境',
+  },
+  {
+    id: 'shoulie',
+    name: '兽猎原',
+    level: 2,
+    hex: { c: 62, r: 54 },
+    owner: 'wanshou',
+    population: 21000,
+    loyalty: 70,
+    taxRate: 0.1,
+    buildings: { farm: 1, wall: 1, market: 1 },
+    militia: 300,
+    specialty: '猎原 · 兽材',
+    flavor: '南溟边缘的猎场，万兽谷的年轻妖修在此猎取第一头属于自己的兽。',
+    region: '云州',
+  },
+  {
+    id: 'langya',
+    name: '狼牙寨',
+    level: 3,
+    hex: { c: 30, r: 52 },
+    owner: 'wanshou',
+    population: 42000,
+    loyalty: 74,
+    taxRate: 0.1,
+    buildings: { manor: 1, farm: 1, wall: 2, school: 1 },
+    militia: 480,
+    specialty: '狼寨 · 兵源',
+    flavor: '寨墙用整排狼牙嵌成，寨中孩童十岁便要独自入山。万兽谷的狼骑多出于此。',
+    region: '南疆',
+  },
+  {
+    id: 'beiling',
+    name: '北岭关',
+    level: 3,
+    hex: { c: 84, r: 10 },
+    owner: 'xuantian',
+    population: 54000,
+    loyalty: 84,
+    taxRate: 0.1,
+    buildings: { manor: 1, wall: 2, school: 1, farm: 1, mine: 1 },
+    militia: 580,
+    specialty: '北岭 · 城防 +0.2',
+    flavor: '玄天剑宗北拓后修的关城，关外就是北溟冰海。守关弟子每三年一轮换。',
+    region: '北溟',
+  },
+  {
+    id: 'hanjiang',
+    name: '寒江渡',
+    level: 2,
+    hex: { c: 72, r: 6 },
+    owner: 'xuantian',
+    population: 23000,
+    loyalty: 80,
+    taxRate: 0.1,
+    buildings: { farm: 1, wall: 1, warehouse: 1 },
+    militia: 260,
+    specialty: '寒渡 · 中转',
+    flavor: '寒江入海口的小渡，冬季封冻，商队便从冰面上过。渡口旗杆上挂着剑宗的白布。',
+    region: '北溟',
+  },
+  {
+    id: 'danxia',
+    name: '丹霞谷',
+    level: 3,
+    hex: { c: 82, r: 42 },
+    owner: 'yaowang',
+    population: 58000,
+    loyalty: 82,
+    taxRate: 0.1,
+    buildings: { manor: 1, farm: 2, alchemy: 2, market: 1 },
+    militia: 480,
+    specialty: '丹霞 · 丹产 +20%',
+    flavor: '药王谷东出的分谷，谷中红岩如霞，灵草长在岩缝里，比西漠的更烈。',
+    region: '云州',
+  },
+  {
+    id: 'qingnang',
+    name: '青囊镇',
+    level: 2,
+    hex: { c: 16, r: 34 },
+    owner: 'yaowang',
+    population: 20000,
+    loyalty: 78,
+    taxRate: 0.1,
+    buildings: { farm: 1, alchemy: 1, market: 1 },
+    militia: 220,
+    specialty: '青囊 · 药集',
+    flavor: '药王谷南面的药农小镇，家家门前晾着药。镇名取自「青囊济世」四个字。',
+    region: '西漠',
+  },
+  {
+    id: 'youyuan',
+    name: '幽渊城',
+    level: 3,
+    hex: { c: 104, r: 36 },
+    owner: 'youming',
+    population: 63000,
+    loyalty: 66,
+    taxRate: 0.15,
+    buildings: { manor: 1, wall: 2, spirit: 1, alchemy: 1 },
+    militia: 560,
+    specialty: '幽渊 · 魂火',
+    flavor: '东溟海沟边的黑石城，城外是断崖，城内终年点着魂火。幽冥教在此接引「有缘人」。',
+    region: '云州',
+  },
+  {
+    id: 'guimen',
+    name: '鬼门关',
+    level: 2,
+    hex: { c: 90, r: 52 },
+    owner: 'youming',
+    population: 25000,
+    loyalty: 64,
+    taxRate: 0.15,
+    buildings: { wall: 2, farm: 1, altar: 1 },
+    militia: 300,
+    specialty: '鬼门 · 关隘',
+    flavor: '云州与南溟之间的唯一隘口，关门以白骨砌成。过关的人要在门洞里点一盏灯。',
+    region: '云州',
+  },
+  {
+    id: 'baiye',
+    name: '百业城',
+    level: 3,
+    hex: { c: 105, r: 16 },
+    owner: 'sanxiu',
+    population: 72000,
+    loyalty: 68,
+    taxRate: 0.1,
+    buildings: { manor: 1, market: 2, farm: 1, warehouse: 1 },
+    militia: 500,
+    specialty: '百业 · 交易 +15%',
+    flavor: '散修盟在东溟最大的落脚点，城中三百六十行俱全。这里的规矩只有一条：买卖自由。',
+    region: '东溟',
+  },
+  {
+    id: 'dukou',
+    name: '渡口集',
+    level: 2,
+    hex: { c: 70, r: 32 },
+    owner: 'sanxiu',
+    population: 19000,
+    loyalty: 66,
+    taxRate: 0.1,
+    buildings: { market: 1, farm: 1, wall: 1 },
+    militia: 200,
+    specialty: '渡集 · 中转',
+    flavor: '幽海与东海之间的渡口集市，涨潮时船挨着船，退潮时只剩一片烂泥和几条野狗。',
+    region: '幽海',
+  },
+  {
+    id: 'zuyin',
+    name: '祖灵谷',
+    level: 3,
+    hex: { c: 18, r: 58 },
+    owner: 'nanjiang',
+    population: 48000,
+    loyalty: 74,
+    taxRate: 0.1,
+    buildings: { manor: 1, farm: 1, wall: 2, school: 1 },
+    militia: 520,
+    specialty: '祖灵 · 蛊术',
+    flavor: '南溟密林深处的巫族祖地，谷中图腾柱比树还高。每年秋分，全族在此祭祖。',
+    region: '南溟',
+  },
+  {
+    id: 'wugu',
+    name: '万蛊林',
+    level: 2,
+    hex: { c: 8, r: 50 },
+    owner: 'nanjiang',
+    population: 17000,
+    loyalty: 72,
+    taxRate: 0.1,
+    buildings: { farm: 1, alchemy: 1, wall: 1 },
+    militia: 240,
+    specialty: '蛊林 · 毒材',
+    flavor: '林间雾气终年不散，蛊虫在落叶下爬行。巫族的孩子在这里认第一种蛊。',
+    region: '南溟',
+  },
+  {
+    id: 'chaosheng',
+    name: '潮生岛',
+    level: 3,
+    hex: { c: 112, r: 22 },
+    owner: 'taixu',
+    population: 60000,
+    loyalty: 82,
+    taxRate: 0.1,
+    buildings: { manor: 1, farm: 1, school: 2, spirit: 1, wall: 1 },
+    militia: 500,
+    specialty: '潮生 · 修炼 +15%',
+    flavor: '东溟深处的环形岛，潮声与诵经声混在一起。太虚道宫在此观测潮汐与天机。',
+    region: '东溟',
+  },
+  {
+    id: 'yunjing',
+    name: '云境',
+    level: 2,
+    hex: { c: 106, r: 42 },
+    owner: 'taixu',
+    population: 22000,
+    loyalty: 78,
+    taxRate: 0.1,
+    buildings: { farm: 1, school: 1, wall: 1 },
+    militia: 220,
+    specialty: '云境 · 悟道',
+    flavor: '建在云海之上的小道观，一年有半年在云里。太虚弟子说，这里离天最近。',
+    region: '云州',
+  },
+  {
+    id: 'yanji',
+    name: '演机楼',
+    level: 2,
+    hex: { c: 88, r: 30 },
+    owner: 'tianji',
+    population: 26000,
+    loyalty: 72,
+    taxRate: 0.15,
+    buildings: { market: 1, school: 1, wall: 1, spirit: 1 },
+    militia: 240,
+    specialty: '演机 · 情报',
+    flavor: '天机阁东溟分楼，楼中摆着七十二架算盘。阁员说，算的不是账，是命。',
+    region: '东溟',
+  },
+  {
+    id: 'xingye',
+    name: '星野驿',
+    level: 3,
+    hex: { c: 112, r: 48 },
+    owner: 'tianji',
+    population: 50000,
+    loyalty: 70,
+    taxRate: 0.15,
+    buildings: { manor: 1, market: 1, school: 1, wall: 1 },
+    militia: 420,
+    specialty: '星野 · 商路',
+    flavor: '云州东缘的驿站，夜里能看见整条银河。天机阁的信鸽从这里飞往四海。',
+    region: '云州',
+  },
+  {
+    id: 'xuepu',
+    name: '血瀑城',
+    level: 3,
+    hex: { c: 58, r: 60 },
+    owner: 'xuehe',
+    population: 59000,
+    loyalty: 62,
+    taxRate: 0.15,
+    buildings: { manor: 1, wall: 2, forge: 1, farm: 1 },
+    militia: 600,
+    specialty: '血瀑 · 战力 +15%',
+    flavor: '赤水南源的一道血色瀑布，血河宗在瀑布下筑城。城中人相信，死在瀑下的人会变成水。',
+    region: '南溟',
+  },
+  {
+    id: 'hongya',
+    name: '红崖寨',
+    level: 2,
+    hex: { c: 74, r: 58 },
+    owner: 'xuehe',
+    population: 21000,
+    loyalty: 60,
+    taxRate: 0.15,
+    buildings: { wall: 1, farm: 1, alchemy: 1 },
+    militia: 280,
+    specialty: '红崖 · 兵源',
+    flavor: '南溟红崖上的血河宗哨寨，崖壁被血染成暗红。寨中不留俘虏。',
+    region: '南溟',
+  },
+  {
+    id: 'jinzhou',
+    name: '金舟港',
+    level: 3,
+    hex: { c: 108, r: 60 },
+    owner: 'jinwu',
+    population: 66000,
+    loyalty: 70,
+    taxRate: 0.1,
+    buildings: { manor: 1, market: 2, warehouse: 1, wall: 1 },
+    militia: 460,
+    specialty: '金舟 · 贸易 +20%',
+    flavor: '云州南岸的深水良港，金乌商盟的远洋船队从这里出发。港口的灯塔日夜不熄。',
+    region: '云州',
+  },
+  {
+    id: 'yanhuo',
+    name: '盐火集',
+    level: 2,
+    hex: { c: 94, r: 60 },
+    owner: 'jinwu',
+    population: 18000,
+    loyalty: 68,
+    taxRate: 0.1,
+    buildings: { market: 1, farm: 1, wall: 1 },
+    militia: 190,
+    specialty: '盐火 · 盐铁',
+    flavor: '海边晒盐、岸上烧窑的小集市。盐火集的盐比灵石好使，南溟的船工只认这里的盐。',
+    region: '南溟',
+  },
+  {
+    id: 'yunmen',
+    name: '云门关',
+    level: 2,
+    hex: { c: 86, r: 22 },
+    owner: null,
+    population: 12000,
+    loyalty: 42,
+    taxRate: 0.15,
+    buildings: { wall: 2, farm: 1, market: 1 },
+    militia: 300,
+    specialty: '中立 · 关隘',
+    flavor: '东溟群岛与东海之间的关门，谁占了这里，谁就能收整条航路的过路费。',
+    region: '东溟',
+  },
+  {
+    id: 'canglang',
+    name: '沧浪屿',
+    level: 2,
+    hex: { c: 116, r: 30 },
+    owner: null,
+    population: 9000,
+    loyalty: 40,
+    taxRate: 0.15,
+    buildings: { farm: 1, market: 1, wall: 1 },
+    militia: 200,
+    specialty: '中立 · 渔港',
+    flavor: '东溟最东的小岛，岛上只有渔户和一座废弃的灯塔。据说灯塔下面有条沉船。',
+    region: '东溟',
+  },
+  {
+    id: 'gumu',
+    name: '古木原',
+    level: 2,
+    hex: { c: 50, r: 66 },
+    owner: null,
+    population: 10000,
+    loyalty: 38,
+    taxRate: 0.15,
+    buildings: { farm: 1, wall: 1 },
+    militia: 240,
+    specialty: '中立 · 巨木',
+    flavor: '南溟腹地的巨木原，树高百丈，树冠遮天。原上的人住在树洞里，从不落地面。',
+    region: '南溟',
+  },
+  {
+    id: 'heifeng',
+    name: '黑风口',
+    level: 2,
+    hex: { c: 76, r: 44 },
+    owner: null,
+    population: 8000,
+    loyalty: 36,
+    taxRate: 0.15,
+    buildings: { wall: 1, mine: 1 },
+    militia: 220,
+    specialty: '中立 · 矿关',
+    flavor: '云州黑风口的矿镇，风大得能把人吹下悬崖。矿工腰间都系着铁链。',
+    region: '云州',
+  },
+  {
+    id: 'luohun',
+    name: '落魂渡',
+    level: 2,
+    hex: { c: 100, r: 66 },
+    owner: null,
+    population: 8000,
+    loyalty: 34,
+    taxRate: 0.15,
+    buildings: { farm: 1, wall: 1 },
+    militia: 200,
+    specialty: '中立 · 渡口',
+    flavor: '南溟与云州之间的渡口，传说渡船会在雾里多载一个人。船夫从不数人数。',
+    region: '南溟',
+  },
 ]
 
 /** 资源点：按类别产出具名材料，等级 1–5 */
@@ -735,6 +1178,47 @@ export const SITE_SEEDS: SiteSeed[] = [
   { id: 's54', hex: { c: 66, r: 20 }, tier: 2, kind: 'beast', name: '观星兽台' },
   { id: 's55', hex: { c: 24, r: 42 }, tier: 2, kind: 'jade', name: '南荒玉溪' },
   { id: 's56', hex: { c: 69, r: 10 }, tier: 4, kind: 'relic', name: '太虚沉璧' },
+  // v0.6：北溟 / 东溟 / 云州 / 南溟新增资源点
+  { id: 's57', hex: { c: 78, r: 8 }, tier: 3, kind: 'herb', name: '云海药田' },
+  { id: 's58', hex: { c: 86, r: 16 }, tier: 3, kind: 'vein', name: '东溟玄矿' },
+  { id: 's59', hex: { c: 108, r: 10 }, tier: 4, kind: 'jade', name: '潮心玉' },
+  { id: 's60', hex: { c: 112, r: 34 }, tier: 3, kind: 'beast', name: '海兽湾' },
+  { id: 's61', hex: { c: 116, r: 44 }, tier: 4, kind: 'relic', name: '沉船墓' },
+  { id: 's62', hex: { c: 100, r: 50 }, tier: 4, kind: 'herb', name: '云州灵圃' },
+  { id: 's63', hex: { c: 92, r: 58 }, tier: 4, kind: 'vein', name: '熔岩铁壁' },
+  { id: 's64', hex: { c: 80, r: 62 }, tier: 4, kind: 'beast', name: '赤鳞滩' },
+  { id: 's65', hex: { c: 68, r: 56 }, tier: 3, kind: 'jade', name: '南溟玉礁' },
+  { id: 's66', hex: { c: 56, r: 68 }, tier: 3, kind: 'herb', name: '瘴海药洲' },
+  { id: 's67', hex: { c: 44, r: 70 }, tier: 5, kind: 'relic', name: '古神祭坛' },
+  { id: 's68', hex: { c: 32, r: 62 }, tier: 3, kind: 'beast', name: '蛊兽巢' },
+  { id: 's69', hex: { c: 22, r: 68 }, tier: 4, kind: 'vein', name: '溟南寒铁' },
+  { id: 's70', hex: { c: 14, r: 54 }, tier: 3, kind: 'jade', name: '祖灵玉脉' },
+  { id: 's71', hex: { c: 6, r: 62 }, tier: 2, kind: 'herb', name: '沙海绿洲' },
+  { id: 's72', hex: { c: 76, r: 50 }, tier: 3, kind: 'vein', name: '黑风矿' },
+  { id: 's73', hex: { c: 84, r: 36 }, tier: 3, kind: 'relic', name: '旧仙台' },
+  { id: 's74', hex: { c: 96, r: 28 }, tier: 3, kind: 'herb', name: '东海芝岛' },
+  { id: 's75', hex: { c: 104, r: 24 }, tier: 4, kind: 'vein', name: '海心玄铁' },
+  { id: 's76', hex: { c: 114, r: 56 }, tier: 5, kind: 'jade', name: '金乌玉库' },
+  { id: 's77', hex: { c: 88, r: 68 }, tier: 4, kind: 'beast', name: '溟鲲骨原' },
+  { id: 's78', hex: { c: 64, r: 72 }, tier: 4, kind: 'relic', name: '海底古城' },
+  { id: 's79', hex: { c: 48, r: 56 }, tier: 3, kind: 'vein', name: '南荒火矿' },
+  { id: 's80', hex: { c: 38, r: 58 }, tier: 4, kind: 'herb', name: '巫神药林' },
+  { id: 's81', hex: { c: 26, r: 44 }, tier: 2, kind: 'beast', name: '荒原兽道' },
+  { id: 's82', hex: { c: 54, r: 50 }, tier: 3, kind: 'vein', name: '云州铜山' },
+  { id: 's83', hex: { c: 72, r: 38 }, tier: 2, kind: 'jade', name: '幽海玉滩' },
+  { id: 's84', hex: { c: 98, r: 8 }, tier: 4, kind: 'herb', name: '北溟雪莲' },
+  { id: 's85', hex: { c: 80, r: 16 }, tier: 3, kind: 'beast', name: '冰海妖巢' },
+  { id: 's86', hex: { c: 110, r: 18 }, tier: 4, kind: 'relic', name: '沉岛道宫' },
+  { id: 's87', hex: { c: 116, r: 52 }, tier: 5, kind: 'vein', name: '海渊星铁' },
+  { id: 's88', hex: { c: 92, r: 46 }, tier: 3, kind: 'herb', name: '云门药谷' },
+  { id: 's89', hex: { c: 60, r: 48 }, tier: 4, kind: 'vein', name: '南岭玄金' },
+  { id: 's90', hex: { c: 42, r: 52 }, tier: 4, kind: 'jade', name: '巫玉矿' },
+  { id: 's91', hex: { c: 28, r: 56 }, tier: 4, kind: 'beast', name: '蛊王窟' },
+  { id: 's92', hex: { c: 12, r: 68 }, tier: 3, kind: 'relic', name: '南溟旧祠' },
+  { id: 's93', hex: { c: 104, r: 62 }, tier: 3, kind: 'herb', name: '盐火灵田' },
+  { id: 's94', hex: { c: 100, r: 38 }, tier: 5, kind: 'beast', name: '海龙巢' },
+  { id: 's95', hex: { c: 78, r: 72 }, tier: 4, kind: 'jade', name: '溟南玉台' },
+  { id: 's96', hex: { c: 34, r: 68 }, tier: 2, kind: 'vein', name: '南海铁矿' },
 ]
 
 /** 河流：多条水系，从北境/西漠流入海渊；河上每隔几格设渡口 */
@@ -794,6 +1278,33 @@ const RIVER_CONTROLS: HexCoord[][] = [
     { c: 69, r: 31 },
     { c: 69, r: 37 },
     { c: 68, r: 43 },
+  ],
+  // v0.6：北溟、东溟与南溟水系
+  [
+    { c: 78, r: 0 },
+    { c: 80, r: 6 },
+    { c: 82, r: 12 },
+    { c: 83, r: 18 },
+    { c: 84, r: 24 },
+    { c: 86, r: 30 },
+  ],
+  [
+    { c: 92, r: 2 },
+    { c: 94, r: 8 },
+    { c: 96, r: 16 },
+    { c: 98, r: 24 },
+    { c: 100, r: 32 },
+    { c: 102, r: 38 },
+  ],
+  [
+    { c: 8, r: 46 },
+    { c: 16, r: 48 },
+    { c: 24, r: 52 },
+    { c: 32, r: 56 },
+    { c: 40, r: 60 },
+    { c: 48, r: 64 },
+    { c: 56, r: 68 },
+    { c: 62, r: 72 },
   ],
 ]
 
@@ -877,6 +1388,61 @@ export const ROAD_PAIRS: [CityId, CityId][] = [
   ['duanrenya', 'fentian'],
   ['duanrenya', 'baihong'],
   ['wanghaizhen', 'haishi'],
+  // v0.6 新域商路
+  ['tianshu', 'qingxi'],
+  ['linjiang', 'qingxi'],
+  ['tianshu', 'cuizhu'],
+  ['luoxia', 'cuizhu'],
+  ['qingxi', 'cuizhu'],
+  ['chixiao', 'chiyan'],
+  ['fentian', 'chiyan'],
+  ['chixiao', 'zhurong'],
+  ['chiyan', 'zhurong'],
+  ['xuantian', 'hanjiang'],
+  ['xuantian', 'beiling'],
+  ['baihong', 'beiling'],
+  ['hanjiang', 'beiling'],
+  ['yaowang', 'qingnang'],
+  ['baicao', 'qingnang'],
+  ['danxia', 'heifeng'],
+  ['danxia', 'guanlan'],
+  ['danxia', 'xingshu'],
+  ['youyuan', 'guimen'],
+  ['youyuan', 'xingye'],
+  ['guimen', 'chishui'],
+  ['guimen', 'luohun'],
+  ['baiye', 'yanji'],
+  ['baiye', 'canglang'],
+  ['baiye', 'chaosheng'],
+  ['dukou', 'guanlan'],
+  ['dukou', 'yanji'],
+  ['zuyin', 'wushen'],
+  ['zuyin', 'guxi'],
+  ['zuyin', 'wugu'],
+  ['wugu', 'huangsha'],
+  ['chaosheng', 'canglang'],
+  ['yunjing', 'xingye'],
+  ['yunjing', 'youyuan'],
+  ['yanji', 'yunmen'],
+  ['yanji', 'duanrenya'],
+  ['xingye', 'jinzhou'],
+  ['xingye', 'guimen'],
+  ['xuepu', 'chishui'],
+  ['xuepu', 'hongya'],
+  ['hongya', 'jinwu'],
+  ['hongya', 'yanhuo'],
+  ['jinzhou', 'yanhuo'],
+  ['shoulie', 'hongya'],
+  ['shoulie', 'gumu'],
+  ['langya', 'wanshou'],
+  ['langya', 'cangwu'],
+  ['heifeng', 'yunmen'],
+  ['heifeng', 'danxia'],
+  ['gumu', 'zuyin'],
+  ['luohun', 'jinzhou'],
+  ['luohun', 'yanhuo'],
+  ['yunmen', 'yanji'],
+  ['canglang', 'baiye'],
 ]
 
 function noise(c: number, r: number): number {
@@ -890,8 +1456,22 @@ function noise(c: number, r: number): number {
 /** 基础地形（不含人工特征）；真正的图以 TERRAIN_GRID 为准 */
 export function terrainAt(c: number, r: number): TerrainKey {
   if (c >= MAP_COLS - 2 || r >= MAP_ROWS - 1) return 'abyss'
-  if (r <= 5) return noise(c, r) > 0.35 ? 'mountain' : 'snow'
-  if (c <= 12 && r >= 8 && r <= 30) return noise(c, r) > 0.25 ? 'desert' : 'plain'
+  if (c < 0 || r < 0) return 'abyss'
+  // 极北：终年雪线，偶尔露出黑山
+  if (r <= 6) return noise(c, r) > 0.35 ? 'mountain' : 'snow'
+  // 西漠
+  if (c <= 12 && r >= 8 && r <= 34) return noise(c, r) > 0.25 ? 'desert' : 'plain'
+  // 南溟：火山、瘴林与兽原
+  if (r >= 50) {
+    if (c <= 20) return noise(c, r) > 0.2 ? 'desert' : 'plain'
+    const n = noise(c, r)
+    if (n > 0.55) return 'volcano'
+    if (n > 0.35) return 'mountain'
+    if (n > 0.05) return 'forest'
+    if (n < -0.35) return 'swamp'
+    return 'beastplain'
+  }
+  // 南疆 / 南荒
   if (r >= 31) {
     const n = noise(c, r)
     if (n > 0.5) return 'mountain'
@@ -899,6 +1479,17 @@ export function terrainAt(c: number, r: number): TerrainKey {
     if (n < -0.25) return 'swamp'
     return 'beastplain'
   }
+  // 东溟：破碎海岸与岛屿，低洼处是海
+  if (c >= 90) {
+    const n = noise(c, r)
+    if (n > 0.62) return 'mountain'
+    if (n > 0.36) return 'hill'
+    if (n > 0.02) return 'forest'
+    if (n < -0.34) return 'lake'
+    return 'plain'
+  }
+  // 东境 / 云州西缘
+  if (c >= 74) return noise(c, r) > 0.3 ? 'forest' : 'hill'
   if (c >= 44 && r >= 8 && r <= 26) return noise(c, r) > 0.3 ? 'forest' : 'hill'
   const n = noise(c, r)
   if (n > 0.62) return 'peak'
@@ -969,6 +1560,12 @@ function clearCityRing(grid: TerrainKey[][]): void {
 interface QueueNode {
   hex: HexCoord
   cost: number
+  /** A* 优先级；地图生成时的连通性修复用 */
+  priority?: number
+}
+
+function queuePriority(node: QueueNode): number {
+  return node.priority ?? node.cost
 }
 
 /** 简易二叉堆，地图生成与寻路共用 */
@@ -984,7 +1581,7 @@ class MinHeap {
     let index = this.items.length - 1
     while (index > 0) {
       const parent = (index - 1) >> 1
-      if (this.items[parent].cost <= this.items[index].cost) break
+      if (queuePriority(this.items[parent]) <= queuePriority(this.items[index])) break
       ;[this.items[parent], this.items[index]] = [this.items[index], this.items[parent]]
       index = parent
     }
@@ -1001,8 +1598,8 @@ class MinHeap {
       const left = index * 2 + 1
       const right = left + 1
       let smallest = index
-      if (left < this.items.length && this.items[left].cost < this.items[smallest].cost) smallest = left
-      if (right < this.items.length && this.items[right].cost < this.items[smallest].cost) smallest = right
+      if (left < this.items.length && queuePriority(this.items[left]) < queuePriority(this.items[smallest])) smallest = left
+      if (right < this.items.length && queuePriority(this.items[right]) < queuePriority(this.items[smallest])) smallest = right
       if (smallest === index) break
       ;[this.items[smallest], this.items[index]] = [this.items[index], this.items[smallest]]
       index = smallest
@@ -1023,7 +1620,7 @@ function carveConnection(grid: TerrainKey[][], from: HexCoord, to: HexCoord): vo
   const previous = new Map<string, HexCoord>()
   const heap = new MinHeap()
   best.set(startKey, 0)
-  heap.push({ hex: from, cost: 0 })
+  heap.push({ hex: from, cost: 0, priority: hexDistance(from, to) })
 
   while (heap.size > 0) {
     const node = heap.pop()
@@ -1040,7 +1637,7 @@ function carveConnection(grid: TerrainKey[][], from: HexCoord, to: HexCoord): vo
       if (nextCost >= (best.get(neighborKey) ?? Number.POSITIVE_INFINITY)) continue
       best.set(neighborKey, nextCost)
       previous.set(neighborKey, node.hex)
-      heap.push({ hex: neighbor, cost: nextCost })
+      heap.push({ hex: neighbor, cost: nextCost, priority: nextCost + hexDistance(neighbor, to) })
     }
   }
 
@@ -1160,6 +1757,13 @@ export function generateTerrain(): TerrainKey[][] {
   paintDisc(grid, { c: 56, r: 22 }, 1, 'lake')
   paintDisc(grid, { c: 34, r: 38 }, 1, 'lake')
   paintDisc(grid, { c: 20, r: 42 }, 1, 'lake')
+  // v0.6：新域湖泊与内海
+  paintDisc(grid, { c: 86, r: 20 }, 2, 'lake')
+  paintDisc(grid, { c: 102, r: 12 }, 1, 'lake')
+  paintDisc(grid, { c: 110, r: 40 }, 1, 'lake')
+  paintDisc(grid, { c: 30, r: 62 }, 2, 'lake')
+  paintDisc(grid, { c: 60, r: 70 }, 1, 'lake')
+  paintDisc(grid, { c: 100, r: 56 }, 1, 'lake')
 
   // 2. 山脉（每隔几格出现一座不可通行的通天峰）
   paintRange(grid, [{ c: 18, r: 4 }, { c: 22, r: 6 }, { c: 26, r: 5 }, { c: 30, r: 4 }, { c: 34, r: 5 }, { c: 38, r: 7 }, { c: 42, r: 6 }], 6)
@@ -1167,10 +1771,19 @@ export function generateTerrain(): TerrainKey[][] {
   paintRange(grid, [{ c: 20, r: 13 }, { c: 23, r: 14 }, { c: 27, r: 13 }, { c: 31, r: 14 }, { c: 34, r: 15 }], 6)
   paintRange(grid, [{ c: 44, r: 9 }, { c: 47, r: 11 }, { c: 50, r: 10 }, { c: 53, r: 12 }], 5)
   paintRange(grid, [{ c: 14, r: 31 }, { c: 18, r: 33 }, { c: 22, r: 32 }, { c: 26, r: 35 }, { c: 30, r: 34 }], 6)
+  // v0.6：北溟 / 东溟 / 云州 / 南溟山脉
+  paintRange(grid, [{ c: 74, r: 4 }, { c: 78, r: 9 }, { c: 82, r: 6 }, { c: 86, r: 12 }, { c: 90, r: 8 }, { c: 94, r: 14 }], 6)
+  paintRange(grid, [{ c: 92, r: 26 }, { c: 96, r: 30 }, { c: 100, r: 27 }, { c: 104, r: 32 }, { c: 108, r: 28 }, { c: 112, r: 34 }], 6)
+  paintRange(grid, [{ c: 78, r: 42 }, { c: 84, r: 40 }, { c: 90, r: 44 }, { c: 96, r: 41 }, { c: 102, r: 46 }, { c: 108, r: 43 }], 5)
+  paintRange(grid, [{ c: 12, r: 52 }, { c: 18, r: 50 }, { c: 24, r: 54 }, { c: 30, r: 51 }, { c: 36, r: 56 }, { c: 42, r: 54 }], 6)
+  paintRange(grid, [{ c: 52, r: 58 }, { c: 58, r: 62 }, { c: 64, r: 58 }, { c: 70, r: 63 }, { c: 76, r: 60 }], 5)
 
   // 3. 火山与地火
   paintDisc(grid, { c: 48, r: 14 }, 2, 'volcano')
   paintDisc(grid, { c: 51, r: 11 }, 1, 'volcano')
+  paintDisc(grid, { c: 50, r: 58 }, 2, 'volcano')
+  paintDisc(grid, { c: 70, r: 62 }, 2, 'volcano')
+  paintDisc(grid, { c: 94, r: 58 }, 1, 'volcano')
 
   // 4. 灵脉与古战场
   for (const hex of [
@@ -1182,6 +1795,14 @@ export function generateTerrain(): TerrainKey[][] {
     { c: 29, r: 9 },
     { c: 63, r: 24 },
     { c: 40, r: 43 },
+    // v0.6：新域灵脉
+    { c: 88, r: 12 },
+    { c: 104, r: 20 },
+    { c: 96, r: 38 },
+    { c: 90, r: 50 },
+    { c: 58, r: 52 },
+    { c: 34, r: 60 },
+    { c: 20, r: 64 },
   ]) {
     paintDisc(grid, hex, 1, 'spiritvein')
   }
@@ -1192,6 +1813,13 @@ export function generateTerrain(): TerrainKey[][] {
     { c: 8, r: 8 },
     { c: 46, r: 41 },
     { c: 12, r: 43 },
+    // v0.6：新域古战场
+    { c: 82, r: 30 },
+    { c: 98, r: 44 },
+    { c: 76, r: 54 },
+    { c: 46, r: 58 },
+    { c: 24, r: 56 },
+    { c: 108, r: 52 },
   ]) {
     paintDisc(grid, hex, 1, 'ruin')
   }
@@ -1205,6 +1833,16 @@ export function generateTerrain(): TerrainKey[][] {
 
   // 6. 城市一环可通行
   clearCityRing(grid)
+
+  // 6.5 秘境落点必须可站：湖泊 / 海渊改为陆地，山峰改为山口
+  for (const dungeon of DUNGEON_SEEDS) {
+    const key = grid[dungeon.hex.r]?.[dungeon.hex.c]
+    if (!key) continue
+    if (!TERRAINS_MAP[key].passable) {
+      grid[dungeon.hex.r][dungeon.hex.c] =
+        key === 'river' ? 'ford' : key === 'peak' ? 'mountain' : 'plain'
+    }
+  }
 
   // 7. 连通性修复
   ensureCityConnectivity(grid)

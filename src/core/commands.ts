@@ -9,7 +9,7 @@ import { cloneState } from './rng'
 import { REALMS } from './data/realms'
 import { SECT_CLIQUES } from './data/sects'
 import { fmtInt } from './format'
-import { breakthroughPreview, modeModifiers, roleRequiredRealm } from './selectors'
+import { breakthroughPreview, modeModifiers, recruitDiscount, roleRequiredRealm } from './selectors'
 import { addLog } from './sim/log'
 import { endTurn, checkVictory } from './sim/turn'
 import { cancelConstruction, startConstruction } from './sim/build'
@@ -21,7 +21,11 @@ import { assassinate, duel } from './sim/covert'
 import { scoutCity } from './sim/fog'
 import { sacrificeCity, startAscension } from './sim/ritual'
 import { appeaseClique, promoteClique, purgeClique, resolveCoupInternal } from './sim/politics'
-import { buyMaterial, craftItem, equipItem, sellMaterial, unequipItem, usePill } from './sim/crafting'
+import { buyMaterial, buyTreasure, craftItem, equipItem, sellMaterial, unequipItem, usePill } from './sim/crafting'
+import { forgetTechnique, learnTechniqueFromItem } from './sim/techniques'
+import { enactSectPolicy } from './sim/policies'
+import { resolveStorylineChoice } from './sim/storylines'
+import { raidSupplyLine } from './sim/supply'
 import {
   acceptDiploOffer,
   campaignElection,
@@ -73,8 +77,9 @@ function execute(state: GameState, command: Command, messages: string[]): string
       if (!character || character.factionId) return '候选已失效'
       const faction = state.factions[playerId]
       if (!faction) return '势力不存在'
-      if (faction.resources.stone < offer.cost) return '灵石不足，无法招揽'
-      faction.resources.stone -= offer.cost
+      const actualCost = Math.round(offer.cost * (1 - recruitDiscount(state, playerId)))
+      if (faction.resources.stone < actualCost) return '灵石不足，无法招揽'
+      faction.resources.stone -= actualCost
       character.factionId = playerId
       character.loyalty = Math.min(120, character.loyalty + 5)
       addHistory(state, character, '入青玄宗门下')
@@ -239,7 +244,20 @@ function execute(state: GameState, command: Command, messages: string[]): string
     case 'setLegionStance': {
       const error = setLegionStance(state, playerId, command.legionId, command.stance)
       if (error) return error
-      messages.push(command.stance === 'intercept' ? '军团改为主动截击' : '军团改为直奔目标')
+      messages.push(
+        command.stance === 'intercept'
+          ? '军团改为主动截击'
+          : command.stance === 'raid'
+            ? '军团改为截粮道'
+            : '军团改为直奔目标',
+      )
+      return null
+    }
+
+    case 'raidSupply': {
+      const error = raidSupplyLine(state, playerId, command.legionId, command.targetLegionId)
+      if (error) return error
+      messages.push('截粮得手，敌军补给 −24')
       return null
     }
 
@@ -276,6 +294,23 @@ function execute(state: GameState, command: Command, messages: string[]): string
       if (result.message) messages.push(result.message)
       if (result.ended) messages.push('终局：' + (state.ending ?? '宗门易主'))
       return null
+    }
+
+    case 'setSectPolicy': {
+      const error = enactSectPolicy(state, playerId, command.policy)
+      if (error) return error
+      messages.push('国策已颁布')
+      return null
+    }
+
+    case 'resolveStoryline': {
+      const message = resolveStorylineChoice(state, playerId, command.choice)
+      if (message === null) return null
+      if (message.startsWith('【')) {
+        messages.push(message)
+        return null
+      }
+      return message
     }
 
     case 'breakthrough': {
@@ -343,6 +378,34 @@ function execute(state: GameState, command: Command, messages: string[]): string
       if (error) return error
       messages.push(character.name + ' 服丹生效' + (character.exp > before ? '，修为 +' + Math.round(character.exp - before) : ''))
       return null
+    }
+
+    case 'learnTechnique': {
+      const character = state.characters[command.charId]
+      if (!character) return '修士不存在'
+      const error = learnTechniqueFromItem(state, playerId, character, command.itemId)
+      if (error) return error
+      messages.push(character.name + ' 习得功法')
+      return null
+    }
+
+    case 'forgetTechnique': {
+      const character = state.characters[command.charId]
+      if (!character) return '修士不存在'
+      const error = forgetTechnique(state, playerId, character, command.techniqueKey)
+      if (error) return error
+      messages.push(character.name + ' 已遗忘该功法')
+      return null
+    }
+
+    case 'buyTreasure': {
+      const message = buyTreasure(state, playerId, command.cityId, command.treasureKind)
+      if (message === null) return null
+      if (message.includes('坊市秘宝阁')) {
+        messages.push(message)
+        return null
+      }
+      return message
     }
 
     case 'buyMaterial': {

@@ -17,6 +17,9 @@ import { allianceOf } from '../diplomacy'
 import { modeModifiers, victoryProgress } from '../selectors'
 import { EVIL_SACRIFICE_GOAL, NINE_IMMORTALS_GOAL } from '../data/victories'
 import { refreshFog } from './fog'
+import { tickLegionSupply } from './supply'
+import { advanceSectPolicyTurn } from './policies'
+import { runStorylineTurn } from './storylines'
 
 export interface TurnReport {
   messages: string[]
@@ -58,8 +61,8 @@ export function checkVictory(state: GameState): string | null {
 
   if (owned === all.length) {
     state.status = 'won'
-    state.ending = '一统八域 · 霸业达成'
-    addLog(state, '青岚大陆尽归青玄宗，八域一统。', 'good')
+    state.ending = '一统十二域 · 霸业达成'
+    addLog(state, '青岚大陆尽归青玄宗，十二域一统。', 'good')
     return state.ending
   }
 
@@ -72,8 +75,8 @@ export function checkVictory(state: GameState): string | null {
   ) {
     const alliance = allianceOf(state, state.playerId)
     state.status = 'won'
-    state.ending = '盟主共主 · ' + (alliance?.name ?? '盟约') + '定鼎八域'
-    addLog(state, '「' + (alliance?.name ?? '盟约') + '」尽取八域，青玄宗以盟主之位共主天下。', 'good')
+    state.ending = '盟主共主 · ' + (alliance?.name ?? '盟约') + '定鼎十二域'
+    addLog(state, '「' + (alliance?.name ?? '盟约') + '」尽取十二域，青玄宗以盟主之位共主天下。', 'good')
     return state.ending
   }
 
@@ -103,8 +106,8 @@ export function checkVictory(state: GameState): string | null {
 
   if (progress.mandate.eligible) {
     state.status = 'won'
-    state.ending = '万民归心 · 德化八域'
-    addLog(state, '青玄宗治下仓廪实、刑罚清，八域百姓自愿归心，无需一兵一卒而定天下。', 'good')
+    state.ending = '万民归心 · 德化十二域'
+    addLog(state, '青玄宗治下仓廪实、刑罚清，十二域百姓自愿归心，无需一兵一卒而定天下。', 'good')
     return state.ending
   }
 
@@ -114,7 +117,8 @@ export function checkVictory(state: GameState): string | null {
     addLog(state, '青玄宗失去最后一座城池，道统断绝。', 'bad')
     return state.ending
   }
-  if (state.turn > state.maxTurns) {
+  // v0.6：无尽模式 maxTurns = 0，没有期限；挑战模式仍按难度上限判负
+  if (state.maxTurns > 0 && state.turn > state.maxTurns) {
     state.status = 'lost'
     state.ending = state.maxTurns + ' 年期满 · 天下未定'
     addLog(state, state.maxTurns + ' 年期满，八域仍未一统。', 'bad')
@@ -133,6 +137,8 @@ export function endTurn(state: GameState): TurnReport {
   messages.push(...advanceLegionsMovement(state).messages)
   messages.push(...resolveArrivals(state))
   messages.push(...resolveInterceptions(state))
+  // v0.6：行军与野战后结算补给线；被截粮的军团本回合立即受损
+  messages.push(...tickLegionSupply(state).messages)
 
   messages.push(...advanceCityUpgrades(state))
   messages.push(...advanceConstruction(state))
@@ -144,6 +150,8 @@ export function endTurn(state: GameState): TurnReport {
   messages.push(...runDiplomacyTurn(state))
   // 权斗在 AI 行动前结算，AI 的出兵决策会受内政结果影响
   messages.push(...runSectPoliticsTurn(state))
+  messages.push(...advanceSectPolicyTurn(state))
+  messages.push(...runStorylineTurn(state))
 
   // AI 只能看见 / 记得自己视野内的城池，再据此决策
   updateAiIntel(state)

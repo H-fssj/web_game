@@ -1,6 +1,8 @@
 /** 左栏：势力概览、胜利进度、突破待办、待决事务、秘境、诸方势力、宗门状态 */
 import { useGameStore } from '../../store/gameStore'
+import type { GameState } from '../../core/types'
 import {
+  activeSectPolicy,
   autoBreakthroughList,
   dungeonPreview,
   factionOverviewRows,
@@ -10,6 +12,7 @@ import {
   sectPoliticsView,
   victoryProgress,
 } from '../../core/selectors'
+import { storylineView } from '../../core/sim/storylines'
 import { realmLabel } from '../../core/data/realms'
 import { tierTotals } from '../../core/data/materials'
 import { allianceOf } from '../../core/diplomacy'
@@ -20,6 +23,11 @@ import { Btn } from '../components/Controls'
 import { FactionList } from '../components/FactionList'
 import { TodoList } from '../components/TodoList'
 import { VictoryList } from '../components/VictoryList'
+
+function factionPolicyRemaining(game: GameState): number {
+  const until = game.factions[game.playerId]?.politics?.policyUntilTurn ?? 0
+  return Math.max(0, until - game.turn)
+}
 
 export function LeftPanel() {
   const game = useGameStore((state) => state.game)
@@ -36,6 +44,8 @@ export function LeftPanel() {
   const totalMaterials = Object.values(playerMaterials).reduce((sum, amount) => sum + amount, 0)
   const totalItems = inventoryTotal(game, playerId)
   const politics = sectPoliticsView(game, playerId)
+  const policy = activeSectPolicy(game, playerId)
+  const storyline = storylineView(game, playerId)
   const ownedCities = Object.values(game.cities).filter((city) => city.owner === playerId)
   const buildOrders = ownedCities.flatMap((city) => city.queue.map((order) => ({ city, order })))
   const legions = Object.values(game.legions).filter((legion) => legion.factionId === playerId)
@@ -125,6 +135,21 @@ export function LeftPanel() {
             </span>
           </div>
         ))}
+        <KV
+          k="当行国策"
+          v={policy ? policy.name + '（剩余 ' + factionPolicyRemaining(game) + ' 回合）' : '未颁布'}
+          tone={policy ? 'gold' : undefined}
+        />
+        {storyline ? (
+          <div className="storyline-warning">
+            人物线 · {storyline.name}：{storyline.title}
+            <div className="btnrow" style={{ padding: '8px 0 0' }}>
+              <Btn size="sm" tone="gold" onClick={() => openModal({ kind: 'sect' })}>
+                处理人物线
+              </Btn>
+            </div>
+          </div>
+        ) : null}
         {politics.coup ? (
           <div className="coup-warning">
             {politics.coup.name}逼宫：{politics.coup.demand}

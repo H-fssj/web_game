@@ -15,6 +15,13 @@ import { REALMS, realmLabel } from '../../core/data/realms'
 import { COMPREHENSIONS, ROOTS, TRAITS } from '../../core/data/attributes'
 import { SLOT_NAMES, describeEffect, recipeOf } from '../../core/data/items'
 import { SECT_CLIQUES } from '../../core/data/sects'
+import {
+  TECHNIQUES,
+  canLearnTechnique,
+  techniqueBonuses,
+  techniqueKindName,
+  techniqueSlots,
+} from '../../core/data/techniques'
 import { charactersInCity } from '../../core/state'
 import { fmtInt, fmtPct, fmtSignedPct } from '../../core/format'
 import { Bar, Empty, KV, Section, Tag, UnitLine } from '../components/Basics'
@@ -55,10 +62,13 @@ export function CharacterScreen({ charId }: { charId: string }) {
     : []
   const gearItems = inventory.filter((item) => {
     const recipe = recipeOf(item.recipeKey)
-    return !!recipe && recipe.kind !== 'pill'
+    return !!recipe && recipe.kind !== 'pill' && recipe.kind !== 'manual'
   })
   const pillItems = inventory.filter((item) => recipeOf(item.recipeKey)?.kind === 'pill')
+  const manualItems = inventory.filter((item) => recipeOf(item.recipeKey)?.kind === 'manual')
   const activeBuffs = character.buffs.filter((buff) => buff.untilTurn > game.turn)
+  const techniques = techniqueBonuses(character)
+  const slots = techniqueSlots(character.realm)
 
   return (
     <Sheet
@@ -137,6 +147,12 @@ export function CharacterScreen({ charId }: { charId: string }) {
                 <div className="k">声望</div>
                 <div className="v">{faction ? fmtInt(faction.resources.reputation) : 0}</div>
               </div>
+              <div className="a">
+                <div className="k">功法</div>
+                <div className="v gold">
+                  +{Math.round(techniques.powerPct * 100)}% 战 / +{Math.round(techniques.cultPct * 100)}% 修
+                </div>
+              </div>
             </div>
 
             <div style={{ marginTop: 16 }}>
@@ -153,6 +169,68 @@ export function CharacterScreen({ charId }: { charId: string }) {
                   </Tag>
                 ))}
               </div>
+            </div>
+
+            <div style={{ marginTop: 16 }}>
+              <h3 className="sub">
+                功法
+                <small>{character.techniques.length + ' / ' + slots} 个槽位</small>
+              </h3>
+              <div className="tags">
+                {character.techniques.length === 0 ? <Tag tone="dim">尚未习得功法</Tag> : null}
+                {character.techniques.map((key) => {
+                  const def = TECHNIQUES[key]
+                  if (!def) return null
+                  return (
+                    <span key={key} className="technique-chip">
+                      <Tag tone={def.tier >= 3 ? 'gold' : undefined} title={def.flavor}>
+                        {def.name} · {def.desc}
+                      </Tag>
+                      <button
+                        type="button"
+                        className="linkbtn"
+                        title="遗忘后腾出槽位，功法书不返还"
+                        onClick={() => dispatch({ kind: 'forgetTechnique', charId: character.id, techniqueKey: key })}
+                      >
+                        遗忘
+                      </button>
+                    </span>
+                  )
+                })}
+              </div>
+              {manualItems.length > 0 ? (
+                <div style={{ marginTop: 8 }}>
+                  <div className="technique-hint">府库中的功法书（点击研习）：</div>
+                  {manualItems.map((item) => {
+                    const recipe = recipeOf(item.recipeKey)
+                    const techniqueKey = recipe?.technique ?? ''
+                    const def = TECHNIQUES[techniqueKey]
+                    const blocked = canLearnTechnique(character, techniqueKey)
+                    return (
+                      <div className="gear-row" key={item.id}>
+                        <span className="nm">{def?.name ?? recipe?.name ?? item.recipeKey}</span>
+                        <span className="eff">
+                          {def ? techniqueKindName(def.kind) + ' · ' + def.desc : ''}
+                          {blocked ? '（' + blocked + '）' : ''}
+                        </span>
+                        <Btn
+                          size="sm"
+                          tone="gold"
+                          disabled={!!blocked}
+                          title={blocked ?? ''}
+                          onClick={() => dispatch({ kind: 'learnTechnique', charId: character.id, itemId: item.id })}
+                        >
+                          研习
+                        </Btn>
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div className="technique-hint">
+                  功法书来自藏经阁抄录、秘境掉落、坊市秘宝与人物线；每名修士的槽位随境界开启。
+                </div>
+              )}
             </div>
 
             <div style={{ marginTop: 16 }}>

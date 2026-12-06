@@ -5,7 +5,7 @@
  * core 保持纯函数，store 只负责「替换状态、存档、提示」。
  */
 import { create } from 'zustand'
-import type { CharId, CityId, Command, CommandResult, GameMode, GameState } from '../core/types'
+import type { CharId, CityId, Command, CommandResult, GameMode, GameState, ItemKind } from '../core/types'
 import { applyCommand } from '../core/commands'
 import { createInitialState } from '../core/state'
 import { DEFAULT_MODE, normalizeMode } from '../core/data/modes'
@@ -21,7 +21,7 @@ export type ModalState =
   | { kind: 'attack'; fromCityId: CityId; toCityId?: CityId }
   | { kind: 'reinforce'; fromCityId: CityId }
   | { kind: 'covert'; cityId?: CityId; targetCityId?: CityId }
-  | { kind: 'craft'; cityId: CityId }
+  | { kind: 'craft'; cityId: CityId; initialKind?: ItemKind }
   | { kind: 'dungeon'; cityId?: CityId; dungeonId?: string }
   | { kind: 'warehouse' }
   | { kind: 'sect' }

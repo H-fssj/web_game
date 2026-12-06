@@ -95,6 +95,10 @@ export function initialSectPolitics(isPlayer: boolean): SectPolitics {
     purges: 0,
     appeasements: 0,
     lastCoupTurn: 0,
+    policy: null,
+    policyUntilTurn: 0,
+    storyline: null,
+    completedStorylines: [],
   }
 }
 

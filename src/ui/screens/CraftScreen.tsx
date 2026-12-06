@@ -12,6 +12,7 @@ import {
   recipeOf,
 } from '../../core/data/items'
 import { materialIdsOf, materialName, tierTotals } from '../../core/data/materials'
+import { TECHNIQUES } from '../../core/data/techniques'
 import { fmtInt } from '../../core/format'
 import { Empty, Section, Tag } from '../components/Basics'
 import { Btn, Sheet, TabBar } from '../components/Controls'
@@ -21,14 +22,17 @@ const KIND_TABS: Array<{ key: ItemKind; label: string }> = [
   { key: 'weapon', label: '武器' },
   { key: 'armor', label: '护甲' },
   { key: 'accessory', label: '饰品' },
+  { key: 'talisman', label: '符箓' },
+  { key: 'artifact', label: '法宝' },
+  { key: 'manual', label: '功法书' },
 ]
 
-export function CraftScreen({ cityId }: { cityId: string }) {
+export function CraftScreen({ cityId, initialKind }: { cityId: string; initialKind?: ItemKind }) {
   const game = useGameStore((state) => state.game)
   const closeModal = useGameStore((state) => state.closeModal)
   const openModal = useGameStore((state) => state.openModal)
   const dispatchWithResult = useGameStore((state) => state.dispatchWithResult)
-  const [kind, setKind] = useState<ItemKind>('pill')
+  const [kind, setKind] = useState<ItemKind>(initialKind ?? 'pill')
   const [note, setNote] = useState<string | null>(null)
 
   const city = game.cities[cityId]
@@ -46,8 +50,14 @@ export function CraftScreen({ cityId }: { cityId: string }) {
 
   return (
     <Sheet
-      title="丹房 · 器坊"
-      subtitle={city.name + ' · 丹房 Lv.' + (city.buildings.alchemy ?? 0) + ' · 器坊 Lv.' + (city.buildings.forge ?? 0)}
+      title="丹房 · 器坊 · 符堂 · 藏经阁"
+      subtitle={
+        city.name +
+        ' · 丹房 Lv.' + (city.buildings.alchemy ?? 0) +
+        ' · 器坊 Lv.' + (city.buildings.forge ?? 0) +
+        ' · 符堂 Lv.' + (city.buildings.talisman ?? 0) +
+        ' · 藏经阁 Lv.' + (city.buildings.library ?? 0)
+      }
       onClose={closeModal}
       className="craft"
     >
@@ -65,7 +75,10 @@ export function CraftScreen({ cityId }: { cityId: string }) {
                     <span className="kind">{ITEM_KIND_NAMES[recipe.kind]} · {recipe.tier} 阶配方</span>
                     <span className="tier">{QUALITY_NAMES[0]}起</span>
                   </div>
-                  <div className="recipe-desc">{recipe.desc}</div>
+                  <div className="recipe-desc">
+                    {recipe.desc}
+                    {recipe.technique ? '（功法：' + (TECHNIQUES[recipe.technique]?.name ?? recipe.technique) + '）' : ''}
+                  </div>
                   <div className="recipe-cost">
                     <span>灵石 {fmtInt(recipe.stone)}</span>
                     <span>{mats}</span>
@@ -138,7 +151,8 @@ export function CraftScreen({ cityId }: { cityId: string }) {
               </Btn>
             </div>
             <div style={{ marginTop: 8, fontSize: 10, color: 'var(--muted)', lineHeight: 1.8 }}>
-              配方按「阶 + 类」消耗：丹方多需灵草，器坊多需矿石 / 兽材 / 灵玉，高阶配方还要遗物。
+              丹药在丹房、装备与法宝在器坊、符箓在符堂、功法书在藏经阁抄录。
+              配方按「阶 + 类」消耗：丹方多需灵草，器坊多需矿石 / 兽材 / 灵玉，符箓需兽血与遗物，高阶配方还要遗物。
               灵草 / 矿石 / 兽材 / 灵玉 / 遗物分别来自对应资源点、秘境与事件。
             </div>
           </Section>

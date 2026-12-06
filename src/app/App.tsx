@@ -70,7 +70,9 @@ export function App() {
       {ui.modal?.kind === 'covert' ? (
         <CovertScreen cityId={ui.modal.cityId} targetCityId={ui.modal.targetCityId} />
       ) : null}
-      {ui.modal?.kind === 'craft' ? <CraftScreen cityId={ui.modal.cityId} /> : null}
+      {ui.modal?.kind === 'craft' ? (
+        <CraftScreen cityId={ui.modal.cityId} initialKind={ui.modal.initialKind} />
+      ) : null}
       {ui.modal?.kind === 'dungeon' ? (
         <DungeonScreen initialCityId={ui.modal.cityId} initialDungeonId={ui.modal.dungeonId} />
       ) : null}

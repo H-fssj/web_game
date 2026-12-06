@@ -254,16 +254,16 @@ describe('REQ-F-050 · 飞升与万民归心', () => {
 })
 
 describe('REQ-F-051/052 · 地图、势力、候选与仓库', () => {
-  it('地图扩展为 72×46，城池/资源点/秘境/势力达到 v0.5 规模且连通', () => {
-    expect(MAP_COLS * MAP_ROWS).toBe(3312)
+  it('地图在 v0.6 扩展为 120×76，城池/资源点/秘境/势力继续扩容且连通', () => {
+    expect(MAP_COLS * MAP_ROWS).toBe(9120)
     expect(FACTION_SEEDS.length).toBe(12)
-    expect(CITY_SEEDS.length).toBe(37)
-    expect(SITE_SEEDS.length).toBe(56)
-    expect(DUNGEON_SEEDS.length).toBe(20)
+    expect(CITY_SEEDS.length).toBe(66)
+    expect(SITE_SEEDS.length).toBe(96)
+    expect(DUNGEON_SEEDS.length).toBe(28)
     const state = newGame(5501)
     expect(Object.keys(state.factions)).toHaveLength(12)
-    expect(Object.keys(state.cities)).toHaveLength(37)
-    expect(Object.keys(state.dungeons)).toHaveLength(20)
+    expect(Object.keys(state.cities)).toHaveLength(66)
+    expect(Object.keys(state.dungeons)).toHaveLength(28)
     const start = state.cities.tianshu.hex
     for (const city of Object.values(state.cities)) {
       expect(findPath(start, city.hex).reachable, city.name).toBe(true)
@@ -302,7 +302,7 @@ describe('REQ-F-051/052 · 地图、势力、候选与仓库', () => {
     }
   })
 
-  it('仓库统一列出材料与成品，并预留符纂品类', () => {
+  it('仓库统一列出材料与成品，符箓品类已开放', () => {
     const state = newGame(5503)
     const faction = state.factions[state.playerId]
     faction.resources.stone = 1_000_000
@@ -314,7 +314,7 @@ describe('REQ-F-051/052 · 地图、势力、候选与仓库', () => {
     expect(rows.some((row) => row.kind === 'pill')).toBe(true)
     expect(warehouseItemCounts(result.state, state.playerId).pill).toBe(1)
     expect(WAREHOUSE_CATEGORIES.some((category) => category.key === 'material')).toBe(true)
-    expect(WAREHOUSE_CATEGORIES.some((category) => category.key === 'talisman' && !category.enabled)).toBe(true)
+    expect(WAREHOUSE_CATEGORIES.some((category) => category.key === 'talisman' && category.enabled)).toBe(true)
   })
 })
 

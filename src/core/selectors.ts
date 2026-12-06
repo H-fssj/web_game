@@ -57,6 +57,9 @@ import { hexDistance } from './hex'
 import { findPath } from './pathfinding'
 import { allianceOf, areAllied, diploPair, relationOf } from './diplomacy'
 import { SECT_CLIQUES } from './data/sects'
+import { techniqueBonuses, type TechniqueBonuses } from './data/techniques'
+import { sectPolicyOf, type SectPolicyDef } from './data/policies'
+import { legionSupplyPowerMod } from './sim/supply'
 import {
   ASCENSION_MATERIAL_COUNT,
   ASCENSION_MATERIAL_TIER,
@@ -90,7 +93,24 @@ export function modeModifiers(state: GameState): ModeModifiers {
 export function factionIncomeMultiplier(state: GameState, factionId: FactionId | null): number {
   if (!factionId) return 1
   const mods = modeModifiers(state)
-  return factionId === state.playerId ? mods.playerIncome : mods.aiIncome
+  const base = factionId === state.playerId ? mods.playerIncome : mods.aiIncome
+  const policy = activeSectPolicy(state, factionId)
+  return base * (1 + (policy?.effects.incomePct ?? 0))
+}
+
+/** 当前生效的国策；到期立刻失效，不需要额外清理 */
+export function activeSectPolicy(state: GameState, factionId: FactionId | null): SectPolicyDef | null {
+  if (!factionId) return null
+  const politics = state.factions[factionId]?.politics
+  if (!politics?.policy) return null
+  if (politics.policyUntilTurn < state.turn) return null
+  return sectPolicyOf(politics.policy)
+}
+
+/** 招揽费用折扣（国策「广纳令」等），返回 0–0.5 */
+export function recruitDiscount(state: GameState, factionId: FactionId | null): number {
+  const policy = activeSectPolicy(state, factionId)
+  return Math.min(0.5, Math.max(0, policy?.effects.recruitPct ?? 0))
 }
 
 export function factionCultMultiplier(state: GameState, factionId: FactionId | null): number {
@@ -185,6 +205,13 @@ export interface SectBonuses {
   powerPct: number
   cultPct: number
   loyaltyPerYear: number
+  /** v0.6 国策附加 */
+  incomePct: number
+  defensePct: number
+  recruitPct: number
+  breakBonus: number
+  unrestPerTurn: number
+  policy: SectPolicyDef | null
   dominant: keyof typeof SECT_CLIQUES | null
   authority: number
   unrest: number
@@ -197,6 +224,12 @@ export function sectBonuses(state: GameState, factionId: FactionId | null): Sect
     powerPct: 0,
     cultPct: 0,
     loyaltyPerYear: 0,
+    incomePct: 0,
+    defensePct: 0,
+    recruitPct: 0,
+    breakBonus: 0,
+    unrestPerTurn: 0,
+    policy: null,
     dominant: null,
     authority: 0,
     unrest: 0,
@@ -216,10 +249,18 @@ export function sectBonuses(state: GameState, factionId: FactionId | null): Sect
   }
   const hasDominant = !!dominant && best >= 50
   const bonus = hasDominant && dominant ? SECT_CLIQUES[dominant].bonus : { powerPct: 0, cultPct: 0, loyaltyPerYear: 0 }
+  const policy = activeSectPolicy(state, factionId)
+  const policyEffects = policy?.effects ?? {}
   return {
-    powerPct: bonus.powerPct,
-    cultPct: bonus.cultPct,
-    loyaltyPerYear: bonus.loyaltyPerYear,
+    powerPct: bonus.powerPct + (policyEffects.powerPct ?? 0),
+    cultPct: bonus.cultPct + (policyEffects.cultPct ?? 0),
+    loyaltyPerYear: bonus.loyaltyPerYear + (policyEffects.loyaltyPerYear ?? 0),
+    incomePct: policyEffects.incomePct ?? 0,
+    defensePct: policyEffects.defensePct ?? 0,
+    recruitPct: policyEffects.recruitPct ?? 0,
+    breakBonus: policyEffects.breakBonus ?? 0,
+    unrestPerTurn: policyEffects.unrestPerTurn ?? 0,
+    policy,
     dominant: hasDominant ? dominant : null,
     authority: politics.authority,
     unrest: politics.unrest,
@@ -332,27 +373,57 @@ export function siteYield(site: ResourceSite): SiteYield {
   }
 }
 
+/**
+ * 资源点归属缓存：4 格内最近的自有城池。
+ * 66 城 × 96 点的朴素算法每回合会被调用上万次，这里按「城池归属签名」缓存，
+ * 城池易主时签名变化自动重算，不牺牲正确性。
+ */
+interface SiteOwnerCache {
+  signature: string
+  owners: Map<string, CityId | null>
+}
+
+const siteOwnerCache = new WeakMap<GameState, SiteOwnerCache>()
+
+function cityOwnerSignature(state: GameState): string {
+  let signature = ''
+  for (const city of Object.values(state.cities)) signature += city.owner ?? '~'
+  return signature
+}
+
+function siteOwnerMap(state: GameState): Map<string, CityId | null> {
+  const signature = cityOwnerSignature(state)
+  const cached = siteOwnerCache.get(state)
+  if (cached && cached.signature === signature) return cached.owners
+  const owners = new Map<string, CityId | null>()
+  for (const site of Object.values(state.sites)) {
+    let bestId: CityId | null = null
+    let bestDistance = Number.POSITIVE_INFINITY
+    for (const city of Object.values(state.cities)) {
+      if (!city.owner) continue
+      const distance = hexDistance(city.hex, site.hex)
+      if (distance > 4) continue
+      if (distance < bestDistance) {
+        bestDistance = distance
+        bestId = city.id
+      }
+    }
+    owners.set(site.id, bestId)
+  }
+  siteOwnerCache.set(state, { signature, owners })
+  return owners
+}
+
 /** 资源点归属：4 格内最近的自有城池；没有则无主 */
 export function siteOwner(state: GameState, site: ResourceSite): CityId | null {
-  let bestId: CityId | null = null
-  let bestDistance = Number.POSITIVE_INFINITY
-  for (const city of Object.values(state.cities)) {
-    if (!city.owner) continue
-    const distance = hexDistance(city.hex, site.hex)
-    if (distance > 4) continue
-    if (distance < bestDistance) {
-      bestDistance = distance
-      bestId = city.id
-    }
-  }
-  return bestId
+  return siteOwnerMap(state).get(site.id) ?? null
 }
 
 /* ------------------------------------------------------------------ */
 /* 角色                                                                */
 /* ------------------------------------------------------------------ */
 
-export const EQUIP_SLOTS: EquipSlot[] = ['weapon', 'armor', 'accessory']
+export const EQUIP_SLOTS: EquipSlot[] = ['weapon', 'armor', 'accessory', 'talisman', 'artifact']
 
 export interface EquippedItem {
   slot: EquipSlot
@@ -367,6 +438,8 @@ export interface CharacterBonuses {
   cultPct: number
   breakBonus: number
   lifespan: number
+  /** v0.6：功法被动，单独列出便于界面拆分说明 */
+  technique: TechniqueBonuses
   items: EquippedItem[]
   buffs: Character['buffs']
 }
@@ -399,6 +472,7 @@ export function characterBonuses(state: GameState, character: Character): Charac
     cultPct: character.bonus.cultPct,
     breakBonus: character.bonus.breakBonus,
     lifespan: character.bonus.lifespan,
+    technique: techniqueBonuses(character),
     items: [],
     buffs: character.buffs.filter((buff) => buff.untilTurn > state.turn),
   }
@@ -422,8 +496,9 @@ export function characterBonuses(state: GameState, character: Character): Charac
 
 /** 有效寿元上限（境界基础 + 丹药/装备，再乘难度/条件系数） */
 export function charLifespan(state: GameState, character: Character): number {
-  const base = REALMS[character.realm].lifespan + characterBonuses(state, character).lifespan
-  return Math.round(base * modeModifiers(state).lifespanMultiplier)
+  const bonuses = characterBonuses(state, character)
+  const base = REALMS[character.realm].lifespan + bonuses.lifespan + bonuses.technique.lifespan
+  return Math.max(1, Math.round(base * modeModifiers(state).lifespanMultiplier))
 }
 
 export function charPower(state: GameState, character: Character): number {
@@ -439,7 +514,7 @@ export function charPower(state: GameState, character: Character): number {
       realm.basePower *
         STAGE_POWER_MULT[character.stage] *
         (1 + (root.powerPct ?? 0)) *
-        (1 + traits.powerPct + bonuses.powerPct + sect.powerPct) *
+        (1 + traits.powerPct + bonuses.powerPct + bonuses.technique.powerPct + sect.powerPct) *
         injury *
         factionPowerMultiplier(state, character.factionId),
     ),
@@ -476,10 +551,11 @@ export function cultivationPreview(state: GameState, character: Character): Cult
     { label: '词条', pct: traits.cultPct },
     { label: '地脉/阵法', pct: cityBonus },
     { label: '法宝/丹药', pct: bonuses.cultPct },
+    { label: '功法', pct: bonuses.technique.cultPct },
   ]
-  if (sect.cultPct !== 0) sources.push({ label: '宗门当权', pct: sect.cultPct })
+  if (sect.cultPct !== 0) sources.push({ label: '宗门权斗/国策', pct: sect.cultPct })
   const multiplier =
-    1 + (root.cultPct ?? 0) + (comprehension.cultPct ?? 0) + traits.cultPct + cityBonus + bonuses.cultPct + sect.cultPct
+    1 + (root.cultPct ?? 0) + (comprehension.cultPct ?? 0) + traits.cultPct + cityBonus + bonuses.cultPct + bonuses.technique.cultPct + sect.cultPct
   const modeCult = factionCultMultiplier(state, character.factionId)
   const need = stageExpNeed(character.realm, character.stage)
   return {
@@ -555,6 +631,9 @@ export function breakthroughPreview(state: GameState, character: Character): Bre
   ]
   if (guardian) factors.push({ label: '护法 · ' + guardian.name, value: 5 })
   if (bonuses.breakBonus !== 0) factors.push({ label: '法宝/丹药', value: bonuses.breakBonus })
+  if (bonuses.technique.breakBonus !== 0) factors.push({ label: '功法', value: bonuses.technique.breakBonus })
+  const policyBreak = character.factionId ? activeSectPolicy(state, character.factionId)?.effects.breakBonus ?? 0 : 0
+  if (policyBreak !== 0) factors.push({ label: '国策', value: policyBreak })
   const modeBreak = character.factionId === state.playerId ? modeModifiers(state).breakthroughBonus : 0
   if (modeBreak !== 0) factors.push({ label: '难度/条件', value: modeBreak })
 
@@ -668,8 +747,9 @@ export function cityEconomy(state: GameState, city: City): CityEconomy {
   )
 
   let siteStone = 0
+  const owners = siteOwnerMap(state)
   for (const site of Object.values(state.sites)) {
-    if (siteOwner(state, site) === city.id) siteStone += siteYield(site).stone
+    if (owners.get(site.id) === city.id) siteStone += siteYield(site).stone
   }
   siteStone += terrain.stoneFlat
 
@@ -712,7 +792,8 @@ export function cityDefensePower(state: GameState, city: City): number {
   const economy = cityEconomy(state, city)
   let power = city.garrison.militia / 100
   for (const character of charactersInCity(state, city.id)) power += charPower(state, character)
-  return Math.round(power * economy.defense * (1 + economy.defensePct))
+  const policyDefense = city.owner ? activeSectPolicy(state, city.owner)?.effects.defensePct ?? 0 : 0
+  return Math.round(power * economy.defense * (1 + economy.defensePct + policyDefense))
 }
 
 /**
@@ -975,7 +1056,7 @@ export function cityUpgradeOption(state: GameState, city: City): CityUpgradeOpti
 
 export interface CraftOption {
   recipe: RecipeDef
-  buildingKey: 'alchemy' | 'forge'
+  buildingKey: RecipeDef['building']
   buildingLevel: number
   missing: Array<{ tier: number; kind?: MaterialRequirement['kind']; need: number; have: number }>
   reason: string | null
@@ -996,7 +1077,15 @@ export function craftOption(state: GameState, city: City, recipeKey: string): Cr
   let reason: string | null = null
   if (!faction) reason = '不是你的城池'
   else if (buildingLevel < recipe.tier) {
-    reason = '需' + (recipe.building === 'alchemy' ? '丹房' : '器坊') + ' Lv.' + recipe.tier
+    const buildingName =
+      recipe.building === 'alchemy'
+        ? '丹房'
+        : recipe.building === 'forge'
+          ? '器坊'
+          : recipe.building === 'talisman'
+            ? '符堂'
+            : '藏经阁'
+    reason = '需' + buildingName + ' Lv.' + recipe.tier
   } else if (faction.resources.stone < recipe.stone) reason = '灵石不足'
   else if (missing.length > 0) reason = '材料不足'
   return { recipe, buildingKey: recipe.building, buildingLevel, missing, reason }
@@ -1029,11 +1118,24 @@ export interface DungeonPreview {
 }
 
 export function dungeonPreview(state: GameState, dungeon: Dungeon, city: City): DungeonPreview {
+  const cooldownRemaining = Math.max(0, dungeon.cooldownUntilTurn - state.turn)
+  const roughDistance = hexDistance(city.hex, dungeon.hex)
+  // 任意一步的地形代价都 ≥1，因此直线距离超过上限时必定太远；先做 O(1) 剪枝
+  if (roughDistance > DUNGEON_RANGE) {
+    return {
+      dungeon,
+      distance: roughDistance,
+      cost: Number.POSITIVE_INFINITY,
+      inRange: false,
+      cooldownRemaining,
+      difficulty: dungeonDifficulty(dungeon.tier),
+      reason: cooldownRemaining > 0 ? '秘境躁动，还需 ' + cooldownRemaining + ' 回合' : '太远（需路径代价 ≤' + DUNGEON_RANGE + '）',
+    }
+  }
   const path = findPath(city.hex, dungeon.hex)
   const distance = Math.max(0, path.path.length - 1)
   const cost = path.cost
   const inRange = path.reachable && cost <= DUNGEON_RANGE
-  const cooldownRemaining = Math.max(0, dungeon.cooldownUntilTurn - state.turn)
   let reason: string | null = null
   if (!path.reachable) reason = '无路可达'
   else if (cooldownRemaining > 0) reason = '秘境躁动，还需 ' + cooldownRemaining + ' 回合'
@@ -1101,7 +1203,7 @@ export function legionPower(state: GameState, legion: Legion): number {
     const character = state.characters[id]
     if (character) power += charPower(state, character)
   }
-  return Math.round(power)
+  return Math.round(power * legionSupplyPowerMod(state, legion))
 }
 
 export function legionChars(state: GameState, legion: Legion): Character[] {

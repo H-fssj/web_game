@@ -296,17 +296,33 @@ export function CityScreen({ cityId }: { cityId: string }) {
               size="sm"
               disabled={!isOwn || !(city.buildings.alchemy ?? 0)}
               title={city.buildings.alchemy ? '炼制丹药' : '需先建造丹房'}
-              onClick={() => openModal({ kind: 'craft', cityId: city.id })}
+              onClick={() => openModal({ kind: 'craft', cityId: city.id, initialKind: 'pill' })}
             >
               丹房 · 炼丹{city.buildings.alchemy ? ' Lv.' + city.buildings.alchemy : '（未建）'}
             </Btn>
             <Btn
               size="sm"
               disabled={!isOwn || !(city.buildings.forge ?? 0)}
-              title={city.buildings.forge ? '炼制武器 / 护甲 / 饰品' : '需先建造器坊'}
-              onClick={() => openModal({ kind: 'craft', cityId: city.id })}
+              title={city.buildings.forge ? '炼制武器 / 护甲 / 饰品 / 法宝' : '需先建造器坊'}
+              onClick={() => openModal({ kind: 'craft', cityId: city.id, initialKind: 'weapon' })}
             >
               器坊 · 炼器{city.buildings.forge ? ' Lv.' + city.buildings.forge : '（未建）'}
+            </Btn>
+            <Btn
+              size="sm"
+              disabled={!isOwn || !(city.buildings.talisman ?? 0)}
+              title={city.buildings.talisman ? '绘制符箓' : '需先建造符堂'}
+              onClick={() => openModal({ kind: 'craft', cityId: city.id, initialKind: 'talisman' })}
+            >
+              符堂 · 绘符{city.buildings.talisman ? ' Lv.' + city.buildings.talisman : '（未建）'}
+            </Btn>
+            <Btn
+              size="sm"
+              disabled={!isOwn || !(city.buildings.library ?? 0)}
+              title={city.buildings.library ? '抄录功法书' : '需先建造藏经阁'}
+              onClick={() => openModal({ kind: 'craft', cityId: city.id, initialKind: 'manual' })}
+            >
+              藏经阁 · 抄录{city.buildings.library ? ' Lv.' + city.buildings.library : '（未建）'}
             </Btn>
             <Btn size="sm" tone="dim" disabled={!isOwn} onClick={() => openModal({ kind: 'dungeon', cityId: city.id })}>
               秘境 · 派遣弟子

@@ -3,11 +3,19 @@ import { useState } from 'react'
 import { useGameStore } from '../../store/gameStore'
 import { legionEta, legionPathIndex, legionPosition } from '../../core/sim/movement'
 import { legionPower } from '../../core/selectors'
+import { legionSupplyView, RAID_RANGE } from '../../core/sim/supply'
 import { isAtWar, areAllied } from '../../core/diplomacy'
 import { hexDistance } from '../../core/hex'
 import { fmtInt } from '../../core/format'
 import { Bar, KV, Section, Tag } from '../components/Basics'
 import { Btn, Sheet } from '../components/Controls'
+
+function supplyStatusName(status: string): string {
+  if (status === 'secure') return '补给充足'
+  if (status === 'strained') return '补给紧张'
+  if (status === 'cut') return '粮道被截'
+  return '断粮'
+}
 
 export function LegionScreen({ legionId }: { legionId?: string }) {
   const game = useGameStore((state) => state.game)
@@ -33,6 +41,7 @@ export function LegionScreen({ legionId }: { legionId?: string }) {
     )
   }
   const position = legionPosition(game, legion)
+  const supply = legionSupplyView(game, legion)
   const index = legionPathIndex(legion)
   const progress = legion.path.length > 1 ? index / (legion.path.length - 1) : 1
   const nearby = Object.values(game.legions)
@@ -90,11 +99,27 @@ export function LegionScreen({ legionId }: { legionId?: string }) {
             <KV k="姿态" v={legion.stance === 'intercept' ? '主动截击' : '直奔目标'} />
             <KV k="修士" v={legion.charIds.length + ' 名'} />
             <KV k="凡兵" v={fmtInt(legion.militia)} />
+            <KV k="补给" v={Math.round(supply.supply) + ' / ' + supply.max + ' · ' + supplyStatusName(supply.status)} tone={supply.status === 'secure' ? 'up' : 'down'} />
+            <KV k="补给城" v={supply.sourceCityName + (supply.distance < 999 ? ' · ' + supply.distance + ' 格' : '')} />
           </div>
           <Bar value={progress} tone="gold" />
+          <Bar value={supply.supply / supply.max} tone={supply.status === 'secure' ? 'gold' : 'red'} />
           <div className="legion-pathnote">
             每回合 6 点移动力，按地形逐格推进；进入沼泽 / 荒漠 / 火山 / 雪原会即时损兵。
-            截击姿态会在 3 格内锁定敌军军团，靠拢后自动打野战。
+            截击姿态会在 3 格内锁定敌军军团，靠拢后自动打野战；截粮姿态会袭击 4 格内敌军补给线。
+          </div>
+          <div className={'supply-banner ' + supply.status}>
+            <b>{supplyStatusName(supply.status)}</b>
+            <span>
+              补给每回合 {supply.drain >= 0 ? '+' : ''}
+              {Math.round(supply.drain)}；
+              {supply.cutBy.length > 0
+                ? '粮道被 ' + supply.cutBy.map((entry) => game.factions[entry.factionId]?.name ?? '敌军').join('、') + ' 截断！'
+                : supply.sourceCityId
+                  ? '粮道畅通。'
+                  : '没有本宗城池可供补给。'}
+              {supply.techniqueReduction > 0 ? ' 功法减耗 ' + Math.round(supply.techniqueReduction * 100) + '%。' : ''}
+            </span>
           </div>
 
           <Section title="附近敌军">
@@ -104,6 +129,16 @@ export function LegionScreen({ legionId }: { legionId?: string }) {
                 <span className="flag" style={{ background: game.factions[entry.other.factionId]?.color ?? '#888' }} />
                 <b>{game.factions[entry.other.factionId]?.name ?? '敌军'}</b>
                 <span>{entry.distance} 格 · 战力 {fmtInt(legionPower(game, entry.other))}</span>
+                {entry.distance <= RAID_RANGE ? (
+                  <Btn
+                    size="sm"
+                    tone="dim"
+                    title="截断其粮道：敌军补给 −24"
+                    onClick={() => act({ kind: 'raidSupply', legionId: legion.id, targetLegionId: entry.other.id })}
+                  >
+                    截粮
+                  </Btn>
+                ) : null}
               </div>
             ))}
           </Section>
@@ -123,6 +158,14 @@ export function LegionScreen({ legionId }: { legionId?: string }) {
                 onClick={() => act({ kind: 'setLegionStance', legionId: legion.id, stance: 'intercept' })}
               >
                 主动截击
+              </Btn>
+              <Btn
+                size="sm"
+                tone={legion.stance === 'raid' ? 'gold' : 'dim'}
+                title="自动袭击 4 格内敌军补给线；相邻敌军会被断粮"
+                onClick={() => act({ kind: 'setLegionStance', legionId: legion.id, stance: 'raid' })}
+              >
+                截粮道
               </Btn>
             </div>
             <div className="legion-redirect">

@@ -32,6 +32,7 @@ import { realmLabel } from '../../core/data/realms'
 import { COMPREHENSIONS, ROOTS, TRAITS } from '../../core/data/attributes'
 import { BUILDINGS } from '../../core/data/buildings'
 import { SECT_CLIQUES } from '../../core/data/sects'
+import { TECHNIQUES, techniqueBonuses, techniqueSlots } from '../../core/data/techniques'
 import { CITY_LEVELS } from '../../core/data/cityLevels'
 import { SCOUT_COST } from '../../core/data/victories'
 import { cityIntelLevel, hasCityDetailIntel, hasCityGarrisonIntel, hasCityLiveIntel, intelAge } from '../../core/fog'
@@ -346,6 +347,7 @@ function CharTab({ game, character }: { game: GameState; character: Character })
   const breakthrough = breakthroughPreview(game, character)
   const city = character.location.kind === 'city' ? game.cities[character.location.cityId] : null
   const ready = !breakthrough.blocked && !breakthrough.noTarget
+  const tech = techniqueBonuses(character)
 
   return (
     <>
@@ -393,6 +395,24 @@ function CharTab({ game, character }: { game: GameState; character: Character })
               {TRAITS[key]?.name ?? key}
             </Tag>
           ))}
+        </div>
+      </Section>
+
+      <Section title="功法" note={character.techniques.length + ' / ' + techniqueSlots(character.realm) + ' 槽'}>
+        {character.techniques.length === 0 ? (
+          <div style={{ fontSize: 11, color: 'var(--muted)' }}>尚未习得功法。功法书可在藏经阁抄录、秘境或坊市秘宝阁获得。</div>
+        ) : (
+          <div className="tags" style={{ marginTop: 0 }}>
+            {character.techniques.map((key) => (
+              <Tag key={key} tone={TECHNIQUES[key]?.tier >= 3 ? 'gold' : undefined} title={TECHNIQUES[key]?.desc}>
+                {TECHNIQUES[key]?.name ?? key}
+              </Tag>
+            ))}
+          </div>
+        )}
+        <div style={{ marginTop: 6, fontSize: 10, color: 'var(--muted)' }}>
+          功法总加成：战力 +{Math.round(tech.powerPct * 100)}% · 修炼 +{Math.round(tech.cultPct * 100)}% · 突破 +
+          {tech.breakBonus}%
         </div>
       </Section>
 

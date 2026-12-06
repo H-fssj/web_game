@@ -143,6 +143,7 @@ export function dispatchLegion(
     pathIndex: 0,
     stance: options.stance ?? 'march',
     interceptTargetId: null,
+    supply: 100,
   }
   from.garrison.militia -= militia
   for (const id of validChars) {

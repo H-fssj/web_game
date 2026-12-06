@@ -35,7 +35,7 @@ export function aiEquipInventory(state: GameState, factionId: FactionId): boolea
   for (const itemId of [...faction.inventory]) {
     const item = state.items[itemId]
     const recipe = item ? recipeOf(item.recipeKey) : null
-    if (!item || !recipe || recipe.kind === 'pill') continue
+    if (!item || !recipe || recipe.kind === 'pill' || recipe.kind === 'manual') continue
     const slot = recipe.kind
     const score = itemScore(item)
     let best: Character | null = null
@@ -82,9 +82,10 @@ export function aiCraftAndEquip(
   const chars = factionCharacters(state, factionId)
   const hasAlchemy = cities.some((city) => (city.buildings.alchemy ?? 0) > 0)
   const hasForge = cities.some((city) => (city.buildings.forge ?? 0) > 0)
-  if (!hasAlchemy && !hasForge) return false
+  const hasTalisman = cities.some((city) => (city.buildings.talisman ?? 0) > 0)
+  if (!hasAlchemy && !hasForge && !hasTalisman) return false
 
-  const needsSlot = (slot: 'weapon' | 'armor' | 'accessory'): boolean =>
+  const needsSlot = (slot: 'weapon' | 'armor' | 'accessory' | 'talisman' | 'artifact'): boolean =>
     chars.some((character) => !character.equipment[slot])
 
   const recipes = [...RECIPES].sort((a, b) => {
@@ -93,8 +94,10 @@ export function aiCraftAndEquip(
     return bEquip - aEquip || b.tier - a.tier
   })
   for (const recipe of recipes) {
+    if (recipe.kind === 'manual') continue
     if (recipe.building === 'alchemy' && !hasAlchemy) continue
     if (recipe.building === 'forge' && !hasForge) continue
+    if (recipe.building === 'talisman' && !hasTalisman) continue
     // 装备优先补缺位；丹药只在没有装备配方可炼时尝试
     if (recipe.kind !== 'pill' && !needsSlot(recipe.kind)) continue
     for (const city of cities) {

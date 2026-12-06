@@ -14,6 +14,7 @@ import {
 } from '../../core/selectors'
 import { MATERIAL_KIND_NAMES, MATERIAL_KINDS, materialColor } from '../../core/data/materials'
 import { ITEM_KIND_NAMES, describeEffect, recipeOf } from '../../core/data/items'
+import { TECHNIQUES } from '../../core/data/techniques'
 import { WAREHOUSE_CATEGORIES, type WarehouseCategoryKey } from '../../core/data/warehouse'
 import { fmtInt } from '../../core/format'
 import { Empty, KV, Section, Tag } from '../components/Basics'
@@ -75,8 +76,20 @@ export function WarehouseScreen() {
     const result = dispatchWithResult(
       recipe.kind === 'pill'
         ? { kind: 'usePill', charId: character.id, itemId }
-        : { kind: 'equip', charId: character.id, itemId },
+        : recipe.kind === 'manual'
+          ? { kind: 'learnTechnique', charId: character.id, itemId }
+          : { kind: 'equip', charId: character.id, itemId },
     )
+    setNote(result.ok ? result.messages.join('；') : result.error)
+  }
+
+  const buyTreasure = (treasureKind: 'talisman' | 'artifact' | 'manual') => {
+    const cityId = playerCapitalId(game)
+    if (!cityId) {
+      setNote('本宗没有可用的城池')
+      return
+    }
+    const result = dispatchWithResult({ kind: 'buyTreasure', cityId, treasureKind })
     setNote(result.ok ? result.messages.join('；') : result.error)
   }
 
@@ -132,6 +145,20 @@ export function WarehouseScreen() {
           <Btn size="sm" tone="dim" onClick={() => openModal({ kind: 'craft', cityId: playerCapitalId(game) })}>
             去炼丹炼器
           </Btn>
+        </div>
+
+        <div className="warehouse-treasure">
+          <span className="label">坊市秘宝阁（需集市 Lv.2）</span>
+          <Btn size="sm" tone="dim" onClick={() => buyTreasure('talisman')}>
+            购符箓
+          </Btn>
+          <Btn size="sm" tone="dim" onClick={() => buyTreasure('artifact')}>
+            购法宝
+          </Btn>
+          <Btn size="sm" tone="dim" onClick={() => buyTreasure('manual')}>
+            购功法书
+          </Btn>
+          <span className="hint">随机获得 ≤ 集市等级的秘宝，价格随难度与商路浮动</span>
         </div>
 
         {category === 'all' ? (
@@ -220,7 +247,11 @@ export function WarehouseScreen() {
                     </Tag>
                     {equipped ? <Tag tone="gold">已装备 · {equipped.name}</Tag> : <Tag>仓库中</Tag>}
                   </div>
-                  <div className="item-card-desc">{describeEffect(row.effect)}</div>
+                  <div className="item-card-desc">
+                    {row.kind === 'manual' && row.recipe.technique
+                      ? '功法：' + (TECHNIQUES[row.recipe.technique]?.name ?? row.recipe.technique) + ' · ' + (TECHNIQUES[row.recipe.technique]?.desc ?? '')
+                      : describeEffect(row.effect)}
+                  </div>
                   <div className="mat-card-meta">
                     <span>{row.recipe.name}</span>
                     <span>炼制于第 {row.craftedTurn} 回合</span>
@@ -247,7 +278,7 @@ export function WarehouseScreen() {
                           if (character) useItem(row.item.id, character)
                         }}
                       >
-                        {row.kind === 'pill' ? '服用' : '装备'}
+                        {row.kind === 'pill' ? '服用' : row.kind === 'manual' ? '研习' : '装备'}
                       </Btn>
                     </div>
                   ) : (
@@ -264,29 +295,18 @@ export function WarehouseScreen() {
           </div>
         ) : null}
 
-        {category === 'talisman' ? (
-          <div className="warehouse-future">
-            <h3 className="sub">符纂 · 预留品类</h3>
-            <p>
-              仓库已按「品类注册表」组织，后续加入符纂只需扩展 ItemKind、配方与分类表，
-              这一页会自动出现符纂标签。当前版本先不开放绘制。
-            </p>
-            <Tag tone="gold">待开放</Tag>
-          </div>
-        ) : null}
-
         {note ? <div className="craft-note">{note}</div> : null}
 
         <Section title="仓库说明">
           <div className="warehouse-legend">
             <Tag tone="gold">材料</Tag> 灵草 / 矿石 / 兽材 / 灵玉 / 遗物，按阶与类用于炼丹、炼器与突破
             <Tag tone="gold">丹药</Tag> 疗伤、增修、破境、延寿，服用后永久或限时生效
-            <Tag tone="gold">装备</Tag> 武器 / 护甲 / 宝物各一件，装备后从仓库移入修士档案
-            <Tag tone="gold">符纂</Tag> 预留品类，未来由符堂或器坊绘制
+            <Tag tone="gold">装备</Tag> 武器 / 护甲 / 饰品 / 符箓 / 法宝各一件，装备后从仓库移入修士档案
+            <Tag tone="gold">功法书</Tag> 交给弟子研习即可习得功法，占用功法槽位
           </div>
           <div style={{ marginTop: 8, fontSize: 10, color: 'var(--muted)', lineHeight: 1.8 }}>
             成品只存「配方 + 品质」，数值由当前配方表实时展开；改平衡后老档自动生效。
-            配方按「阶 + 类」消耗，出售价为买入价的 55%。
+            符箓由符堂绘制，法宝由器坊炼制，功法书由藏经阁抄录；秘境与坊市秘宝阁也能直接获得。
           </div>
         </Section>
       </div>

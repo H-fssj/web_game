@@ -27,6 +27,12 @@ export interface PathResult {
 interface QueueNode {
   hex: HexCoord
   cost: number
+  /** A* 优先级 = 已付代价 + 直线启发；缺省时按 cost 比较 */
+  priority?: number
+}
+
+function priorityOf(node: QueueNode): number {
+  return node.priority ?? node.cost
 }
 
 class MinHeap {
@@ -41,7 +47,7 @@ class MinHeap {
     let index = this.items.length - 1
     while (index > 0) {
       const parent = (index - 1) >> 1
-      if (this.items[parent].cost <= this.items[index].cost) break
+      if (priorityOf(this.items[parent]) <= priorityOf(this.items[index])) break
       ;[this.items[parent], this.items[index]] = [this.items[index], this.items[parent]]
       index = parent
     }
@@ -58,8 +64,8 @@ class MinHeap {
       const left = index * 2 + 1
       const right = left + 1
       let smallest = index
-      if (left < this.items.length && this.items[left].cost < this.items[smallest].cost) smallest = left
-      if (right < this.items.length && this.items[right].cost < this.items[smallest].cost) smallest = right
+      if (left < this.items.length && priorityOf(this.items[left]) < priorityOf(this.items[smallest])) smallest = left
+      if (right < this.items.length && priorityOf(this.items[right]) < priorityOf(this.items[smallest])) smallest = right
       if (smallest === index) break
       ;[this.items[smallest], this.items[index]] = [this.items[index], this.items[smallest]]
       index = smallest
@@ -127,7 +133,7 @@ export function findPath(from: HexCoord, to: HexCoord): PathResult {
   const best = new Map<string, number>([[startKey, 0]])
   const previous = new Map<string, HexCoord>()
   const heap = new MinHeap()
-  heap.push({ hex: from, cost: 0 })
+  heap.push({ hex: from, cost: 0, priority: hexDistance(from, to) })
   let found: HexCoord | null = null
 
   while (heap.size > 0) {
@@ -150,7 +156,7 @@ export function findPath(from: HexCoord, to: HexCoord): PathResult {
       if (nextCost >= (best.get(neighborKey) ?? Number.POSITIVE_INFINITY)) continue
       best.set(neighborKey, nextCost)
       previous.set(neighborKey, node.hex)
-      heap.push({ hex: neighbor, cost: nextCost })
+      heap.push({ hex: neighbor, cost: nextCost, priority: nextCost + hexDistance(neighbor, to) })
     }
   }
 

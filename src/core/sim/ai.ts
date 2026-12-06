@@ -39,6 +39,8 @@ const BUILD_PRIORITY: BuildingKey[] = [
   'house',
   'spirit',
   'forge',
+  'talisman',
+  'library',
   'shield',
   'mine',
 ]
@@ -190,7 +192,10 @@ function considerAttack(state: GameState, factionId: FactionId, cities: City[]):
     const error = declareWar(state, factionId, best.to.owner)
     if (error) return false
   }
-  const stance = (faction?.ai?.persona === 'pioneer' || (faction?.ai?.aggression ?? 0) >= 0.7) ? 'intercept' : 'march'
+  // v0.6：好战势力会截击，诡诈势力有概率直接截粮；其他人直奔目标
+  let stance: 'march' | 'intercept' | 'raid' = 'march'
+  if (faction?.ai?.persona === 'schemer' && chance(state, 0.35)) stance = 'raid'
+  else if (faction?.ai?.persona === 'pioneer' || (faction?.ai?.aggression ?? 0) >= 0.7) stance = 'intercept'
   const result = dispatchLegion(state, factionId, best.from.id, best.to.id, best.charIds, best.militia, { stance })
   return !result.error
 }

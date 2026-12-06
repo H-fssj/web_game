@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { useGameStore } from '../../store/gameStore'
 import { fmtInt } from '../../core/format'
-import { sectPoliticsView } from '../../core/selectors'
+import { activeSectPolicy, sectPoliticsView } from '../../core/selectors'
 import {
   SECT_APPEASE_REPUTATION,
   SECT_APPEASE_STONE,
@@ -11,6 +11,8 @@ import {
   SECT_PROMOTE_STONE,
   SECT_PURGE_REPUTATION,
 } from '../../core/data/sects'
+import { SECT_POLICIES, SECT_POLICY_KEYS } from '../../core/data/policies'
+import { storylineView } from '../../core/sim/storylines'
 import { Bar, KV, Section, Tag } from '../components/Basics'
 import { Btn, Sheet } from '../components/Controls'
 
@@ -20,6 +22,8 @@ export function SectScreen() {
   const dispatchWithResult = useGameStore((state) => state.dispatchWithResult)
   const view = sectPoliticsView(game, game.playerId)
   const faction = game.factions[game.playerId]
+  const policy = activeSectPolicy(game, game.playerId)
+  const storyline = storylineView(game, game.playerId)
   const [note, setNote] = useState<string | null>(null)
 
   const act = (command: Parameters<typeof dispatchWithResult>[0]) => {
@@ -89,6 +93,72 @@ export function SectScreen() {
             </div>
           </div>
         ) : null}
+
+        {storyline ? (
+          <div className="storyline-banner">
+            <div className="tt">
+              人物线 · {storyline.name} · {storyline.title}（{storyline.stageIndex + 1}/{storyline.stageCount}）
+            </div>
+            <div className="dd">{storyline.text}</div>
+            <div className="sect-actions">
+              {storyline.choices.map((choice) => (
+                <Btn
+                  key={choice.key}
+                  size="sm"
+                  tone={choice.key === storyline.choices[0]?.key ? 'gold' : 'dim'}
+                  title={choice.detail}
+                  onClick={() => act({ kind: 'resolveStoryline', choice: choice.key })}
+                >
+                  {choice.label}
+                </Btn>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        <Section title="国策" note={policy ? policy.name + ' · 剩余 ' + Math.max(0, (faction.politics.policyUntilTurn ?? 0) - game.turn) + ' 回合' : '未颁布'}>
+          <div className="policy-grid">
+            {SECT_POLICY_KEYS.map((key) => {
+              const def = SECT_POLICIES[key]
+              const active = policy?.key === key
+              const affordable =
+                faction.resources.stone >= def.costStone && faction.resources.reputation >= def.costReputation
+              return (
+                <div className={'policy-card' + (active ? ' on' : '')} key={key}>
+                  <div className="policy-head">
+                    <span className="glyph" style={{ color: def.color, borderColor: def.color }}>
+                      {def.glyph}
+                    </span>
+                    <b>{def.name}</b>
+                    <Tag tone={active ? 'gold' : undefined}>{active ? '施行中' : def.duration + ' 回合'}</Tag>
+                  </div>
+                  <div className="policy-effect">{def.effectText}</div>
+                  <div className="policy-desc">{def.desc}</div>
+                  <div className="policy-cost">
+                    {def.costStone} 灵石 · {def.costReputation} 声望
+                  </div>
+                  <Btn
+                    size="sm"
+                    tone={active ? 'dim' : 'gold'}
+                    disabled={active || !!view.coup || !affordable}
+                    title={
+                      view.coup
+                        ? '逼宫期间无法颁布国策'
+                        : active
+                          ? '国策正在施行'
+                          : !affordable
+                            ? '灵石或声望不足'
+                            : '颁布 ' + def.duration + ' 回合，可提前改弦更张但需重付'
+                    }
+                    onClick={() => act({ kind: 'setSectPolicy', policy: key })}
+                  >
+                    {active ? '施行中' : '颁布'}
+                  </Btn>
+                </div>
+              )
+            })}
+          </div>
+        </Section>
 
         <Section title="三派">
           {view.cliques.map((clique) => (

@@ -35,8 +35,9 @@ import { pickWeighted, randInt } from './rng'
 import { hexKey } from './hex'
 import { revealFogForFaction, visibleHexKeys } from './fog'
 import { cliqueForCharacter, initialSectPolitics, stableRoll } from './data/sects'
+import { initialTechniqueFor } from './data/techniques'
 
-export const SCHEMA_VERSION = 5
+export const SCHEMA_VERSION = 6
 export const MAX_TURNS = 180
 
 /**
@@ -80,6 +81,7 @@ export interface CreateCharacterOptions {
   age?: number
   loyalty?: number
   clique?: SectCliqueKey | null
+  techniques?: string[]
 }
 
 function pickRoot(state: GameState): RootKey {
@@ -136,6 +138,7 @@ export function createCharacter(state: GameState, opts: CreateCharacterOptions):
     comprehension,
     traits,
     clique,
+    techniques: opts.techniques ? [...opts.techniques] : [],
     injuredUntilTurn: 0,
     equipment: {},
     bonus: { powerPct: 0, cultPct: 0, breakBonus: 0, lifespan: 0 },
@@ -273,6 +276,11 @@ export function createInitialState(seedInput: number, modeInput?: GameMode): Gam
       purges: 0,
       sacrificeBacklashes: 0,
       ascensions: 0,
+      supplyRaids: 0,
+      supplyLosses: 0,
+      techniquesLearned: 0,
+      policiesEnacted: 0,
+      storylinesResolved: 0,
     },
   }
 
@@ -352,6 +360,8 @@ export function createInitialState(seedInput: number, modeInput?: GameMode): Gam
 
   for (const seedChar of CHARACTER_SEEDS) {
     const city = state.cities[seedChar.cityId]
+    const seedClique = cliqueForCharacter(seedChar.traits, seedChar.root, stableRoll(seedChar.id))
+    const seedTechnique = initialTechniqueFor(seedClique, seedChar.realm, seedChar.id)
     const character: Character = {
       id: seedChar.id,
       name: seedChar.name,
@@ -365,7 +375,8 @@ export function createInitialState(seedInput: number, modeInput?: GameMode): Gam
       root: seedChar.root,
       comprehension: seedChar.comprehension,
       traits: [...seedChar.traits],
-      clique: cliqueForCharacter(seedChar.traits, seedChar.root, stableRoll(seedChar.id)),
+      clique: seedClique,
+      techniques: seedTechnique ? [seedTechnique] : [],
       injuredUntilTurn: 0,
       equipment: {},
       bonus: { powerPct: 0, cultPct: 0, breakBonus: 0, lifespan: 0 },
@@ -470,6 +481,7 @@ export function createInitialState(seedInput: number, modeInput?: GameMode): Gam
     { text: '北荒玄天剑宗遣使入山；西漠药王谷、南疆巫族、散修盟皆在观望。', kind: 'info' },
     { text: '东海太虚道宫与天机阁争夺航路，南荒血河宗与金乌商盟沿赤水对峙；八域十二方，无人肯先动。', kind: 'info' },
     { text: '剑堂、丹堂、律堂三派长老在议事后各怀心事——宗门之内，也是一场战争。', kind: 'info' },
+    { text: '东海之外尚有北溟、东溟、云州、南溟四域；十二域版图已开，粮道与补给线成为新的胜负手。', kind: 'info' },
     { text: '掌门凌沧溟闭关前留下一句话：东域要变天了。', kind: 'info' },
     { text: '本局模式：' + modeName(mode) + '。', kind: 'info' },
   ]

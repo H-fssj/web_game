@@ -16,6 +16,7 @@ coverage/
 .perf/
 # 冒烟测试的临时 Chrome 配置目录
 .chrome-smoke*/
+.tmp-*/
 
 # 编辑器
 .vscode/*

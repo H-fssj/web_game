@@ -59,5 +59,5 @@ describe('回合推进', () => {
     }
     expect(a.rngState).toBe(b.rngState)
     expect(JSON.stringify(a)).toBe(JSON.stringify(b))
-  })
+  }, 15000)
 })

@@ -48,11 +48,11 @@ function acceptOpeningAlliance(state: GameState) {
 }
 
 describe('REQ-F-022/023/024 · 大地图、特殊地形与寻路', () => {
-  it('地图为 72×46，城池/资源点/秘境达到 v0.5 规模', () => {
-    expect(MAP_COLS * MAP_ROWS).toBe(3312)
-    expect(CITY_SEEDS.length).toBeGreaterThanOrEqual(36)
-    expect(SITE_SEEDS.length).toBeGreaterThanOrEqual(50)
-    expect(DUNGEON_SEEDS.length).toBeGreaterThanOrEqual(18)
+  it('地图为 120×76，城池/资源点/秘境达到 v0.6 规模', () => {
+    expect(MAP_COLS * MAP_ROWS).toBe(9120)
+    expect(CITY_SEEDS.length).toBeGreaterThanOrEqual(60)
+    expect(SITE_SEEDS.length).toBeGreaterThanOrEqual(90)
+    expect(DUNGEON_SEEDS.length).toBeGreaterThanOrEqual(28)
     expect(TERRAIN_KEYS.length).toBeGreaterThanOrEqual(14)
     for (const key of TERRAIN_KEYS) expect(TERRAINS[key].name.length).toBeGreaterThan(0)
   })

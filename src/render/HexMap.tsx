@@ -4,16 +4,18 @@
  * 只负责把 state 画出来；支持滚轮缩放与拖拽平移。
  * 换 PixiJS 时只需替换本文件与 render/territory.ts，其它层不受影响。
  */
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { GameState } from '../core/types'
-import { MAP_COLS, MAP_ROWS, REGIONS, RIVERS, ROAD_PAIRS, TERRAIN_GRID } from '../core/data/map'
+import { CITY_SEEDS, MAP_COLS, MAP_ROWS, REGIONS, RIVERS, ROAD_PAIRS, TERRAIN_GRID } from '../core/data/map'
 import { TERRAINS } from '../core/data/terrain'
 import { findPath } from '../core/pathfinding'
-import { hexKey, hexPolygonPoints, type Pixel } from '../core/hex'
+import { hexKey, type Pixel } from '../core/hex'
 import { factionColor, factionName } from '../core/selectors'
 import { cityIntelLevel, legionCurrentHex, visibleHexKeys } from '../core/fog'
+import { legionSupplyView } from '../core/sim/supply'
 import { computeTerritory } from './territory'
 import { shade, tileNoise } from './colors'
+import { estimateTextWidth, layoutMapLabels } from './mapLabels'
 
 const FX = Math.sqrt(3)
 
@@ -30,34 +32,121 @@ const DUNGEON_TIER_COLORS = ['#5f9f86', '#6a8fb0', '#8a6fb0', '#b07a6f', '#c9492
 const MIN_ZOOM = 0.75
 const MAX_ZOOM = 4
 
-interface TerrainLayerProps {
-  R: number
-  ox: number
-  oy: number
+/**
+ * 道路几何只依赖静态地图与城址，模块加载时算一次即可。
+ * 之前每次渲染都对 90+ 条商路做 A*，大地图上会明显卡顿。
+ */
+const CITY_HEX_BY_ID = new Map(CITY_SEEDS.map((seed) => [seed.id, seed.hex]))
+const ROAD_HEX_PATHS = ROAD_PAIRS.map(([fromId, toId]) => {
+  const from = CITY_HEX_BY_ID.get(fromId)
+  const to = CITY_HEX_BY_ID.get(toId)
+  if (!from || !to) return null
+  const result = findPath(from, to)
+  if (!result.reachable || result.path.length < 2) return null
+  return result.path
+}).filter((path): path is NonNullable<typeof path> => !!path)
+
+/** 在 canvas 上画一格六边形，供地形 / 迷雾图层复用 */
+function hexPath(ctx: CanvasRenderingContext2D, x: number, y: number, size: number): void {
+  ctx.beginPath()
+  for (let i = 0; i < 6; i++) {
+    const angle = (Math.PI / 180) * (60 * i - 30)
+    const px = x + size * Math.cos(angle)
+    const py = y + size * Math.sin(angle)
+    if (i === 0) ctx.moveTo(px, py)
+    else ctx.lineTo(px, py)
+  }
+  ctx.closePath()
 }
 
-/** 地形是静态数据，单独 memo，避免每次选中城池都重建 864 个多边形 */
-const TerrainLayer = memo(function TerrainLayer({ R, ox, oy }: TerrainLayerProps) {
-  const polygons: ReactNode[] = []
+/**
+ * 9120 格地形如果逐格生成 SVG polygon，React 与浏览器都会被拖垮。
+ * 这里一次性画到 canvas，再作为单张 SVG <image> 嵌入，DOM 节点从近万降到 1。
+ */
+function renderTerrainImage(R: number, ox: number, oy: number, vw: number, vh: number): string {
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.ceil(vw))
+  canvas.height = Math.max(1, Math.ceil(vh))
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return ''
   for (let r = 0; r < MAP_ROWS; r++) {
     for (let c = 0; c < MAP_COLS; c++) {
       const terrain = TERRAINS[TERRAIN_GRID[r][c]]
       const x = ox + R * FX * (c + 0.5 * (r & 1))
       const y = oy + R * 1.5 * r
       const variance = tileNoise(c, r) * 0.045
-      polygons.push(
-        <polygon
-          key={c + ':' + r}
-          points={hexPolygonPoints({ x, y }, R)}
-          fill={shade(terrain.fill, variance)}
-          stroke={terrain.key === 'abyss' ? 'rgba(0,0,0,0)' : 'rgba(0,0,0,0.26)'}
-          strokeWidth={0.8}
-        />,
-      )
+      hexPath(ctx, x, y, R)
+      ctx.fillStyle = shade(terrain.fill, variance)
+      ctx.fill()
+      if (terrain.key !== 'abyss') {
+        ctx.strokeStyle = 'rgba(0,0,0,0.26)'
+        ctx.lineWidth = 0.8
+        ctx.stroke()
+      }
     }
   }
-  return <g>{polygons}</g>
-})
+  return canvas.toDataURL('image/png')
+}
+
+/** 领土染色画到独立透明 canvas，避免为每格生成一个 SVG polygon */
+function renderTerritoryImage(
+  game: GameState,
+  tiles: Array<{ c: number; r: number; owner: string }>,
+  R: number,
+  ox: number,
+  oy: number,
+  vw: number,
+  vh: number,
+): string {
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.ceil(vw))
+  canvas.height = Math.max(1, Math.ceil(vh))
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return ''
+  ctx.globalAlpha = 0.1
+  for (const tile of tiles) {
+    hexPath(ctx, ox + R * FX * (tile.c + 0.5 * (tile.r & 1)), oy + R * 1.5 * tile.r, R)
+    ctx.fillStyle = factionColor(game, tile.owner)
+    ctx.fill()
+  }
+  return canvas.toDataURL('image/png')
+}
+
+/** 迷雾同样画成一张透明 canvas：未探明整图黑，已探明挖洞，旧报半透明 */
+function renderFogImage(
+  fog: Record<string, 1> | undefined,
+  visible: Set<string>,
+  R: number,
+  ox: number,
+  oy: number,
+  vw: number,
+  vh: number,
+): string {
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.ceil(vw))
+  canvas.height = Math.max(1, Math.ceil(vh))
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return ''
+  ctx.fillStyle = 'rgba(3,6,5,0.9)'
+  ctx.fillRect(0, 0, vw, vh)
+  ctx.globalCompositeOperation = 'destination-out'
+  for (const key of Object.keys(fog ?? {})) {
+    const [c, r] = key.split(',').map(Number)
+    if (!Number.isFinite(c) || !Number.isFinite(r)) continue
+    hexPath(ctx, ox + R * FX * (c + 0.5 * (r & 1)), oy + R * 1.5 * r, R * 1.01)
+    ctx.fill()
+  }
+  ctx.globalCompositeOperation = 'source-over'
+  ctx.fillStyle = 'rgba(5,10,8,0.5)'
+  for (const key of Object.keys(fog ?? {})) {
+    if (visible.has(key)) continue
+    const [c, r] = key.split(',').map(Number)
+    if (!Number.isFinite(c) || !Number.isFinite(r)) continue
+    hexPath(ctx, ox + R * FX * (c + 0.5 * (r & 1)), oy + R * 1.5 * r, R * 1.01)
+    ctx.fill()
+  }
+  return canvas.toDataURL('image/png')
+}
 
 function clamp(value: number, min: number, max: number): number {
   if (max < min) return min
@@ -108,7 +197,7 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
     (box.width - 24) / (FX * (MAP_COLS + 0.5)),
     (box.height - 20) / (1.5 * (MAP_ROWS - 1) + 2),
   )
-  const R = clamp(fitR, 5, 30)
+  const R = clamp(fitR, 4.1, 30)
   const ox = (R * FX) / 2 + 10
   const oy = R + 10
   const vw = R * FX * (MAP_COLS + 0.5) + 20
@@ -118,33 +207,25 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
 
   const cities = Object.values(game.cities)
   const cityPoints = new Map(cities.map((city) => [city.id, point(city.hex.c, city.hex.r)]))
-  const territory = computeTerritory(cities)
+  const territory = useMemo(() => computeTerritory(cities), [game.cities])
   const legions = Object.values(game.legions)
-  const visible = visibleHexKeys(game, game.playerId)
-  const fogCells: ReactNode[] = []
-  for (let r = 0; r < MAP_ROWS; r++) {
-    for (let c = 0; c < MAP_COLS; c++) {
-      const key = c + ',' + r
-      const explored = !!game.fog?.[key]
-      const visibleHere = visible.has(key)
-      if (explored && visibleHere) continue
-      const p = point(c, r)
-      const unknown = !explored
-      fogCells.push(
-        <polygon
-          key={'fog-' + key}
-          points={hexPolygonPoints(p, R)}
-          fill={unknown ? '#030605' : '#050a08'}
-          fillOpacity={unknown ? 0.96 : 0.5}
-          stroke={unknown ? 'rgba(255,255,255,0.015)' : 'rgba(122,164,186,0.035)'}
-          strokeWidth={0.5}
-        />,
-      )
-    }
-  }
-  const markerR = Math.max(5.5, Math.min(13, R * 0.5))
-  const labelH = Math.max(12, Math.min(19, R * 0.7))
-  const showLabels = R >= 6.5
+  const visible = useMemo(() => visibleHexKeys(game, game.playerId), [game])
+  const terrainImage = useMemo(
+    () => renderTerrainImage(R, ox, oy, vw, vh),
+    [R, ox, oy, vw, vh],
+  )
+  const territoryImage = useMemo(
+    () => renderTerritoryImage(game, territory, R, ox, oy, vw, vh),
+    [game, territory, R, ox, oy, vw, vh],
+  )
+  const fogImage = useMemo(
+    () => renderFogImage(game.fog, visible, R, ox, oy, vw, vh),
+    [game.fog, visible, R, ox, oy, vw, vh],
+  )
+  const markerR = Math.max(4.6, Math.min(13, R * 0.5))
+  const labelH = Math.max(9, Math.min(19, R * 0.64))
+  const labelFont = Math.max(7.5, Math.min(11.5, R * 0.52))
+  const showLabels = R >= 4.2
 
   const focus = { x: vw / 2, y: vh / 2 }
   const centerX = camera.cx >= 0 ? camera.cx : focus.x
@@ -155,6 +236,26 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
   const viewW = viewH * aspect
   const vbX = viewW >= vw ? (vw - viewW) / 2 : clamp(centerX - viewW / 2, 0, vw - viewW)
   const vbY = viewH >= vh ? (vh - viewH) / 2 : clamp(centerY - viewH / 2, 0, vh - viewH)
+
+  // 66 座城的名称牌先做避让排布，再渲染；比逐城写死「下方」在密图里干净得多
+  const cityLabels = layoutMapLabels(
+    cities
+      .filter((city) => cityIntelLevel(game, city, game.playerId, visible) !== 'unknown')
+      .map((city) => {
+        const p = cityPoints.get(city.id) ?? point(city.hex.c, city.hex.r)
+        return {
+          id: city.id,
+          kind: 'city' as const,
+          x: p.x,
+          y: p.y,
+          markerR,
+          width: estimateTextWidth(city.name, labelFont) + 8,
+          height: labelH,
+        }
+      }),
+    { x: vbX, y: vbY, width: viewW, height: viewH },
+  )
+  const labelByCity = new Map(cityLabels.map((label) => [label.id, label]))
 
   const riverPaths = RIVERS.map((river) => {
     const points = river.map((hex) => point(hex.c, hex.r))
@@ -170,16 +271,7 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
     return path
   })
 
-  const roadPaths = ROAD_PAIRS.map(([fromId, toId]) => {
-    const fromCity = game.cities[fromId]
-    const toCity = game.cities[toId]
-    const from = cityPoints.get(fromId)
-    const to = cityPoints.get(toId)
-    if (!fromCity || !toCity || !from || !to) return null
-    const result = findPath(fromCity.hex, toCity.hex)
-    if (!result.reachable || result.path.length < 2) return null
-    return result.path.map((hex) => point(hex.c, hex.r))
-  }).filter((path): path is Pixel[] => !!path)
+  const roadPaths = ROAD_HEX_PATHS.map((path) => path.map((hex) => point(hex.c, hex.r)))
 
   const selectCity = (id: string | null) => {
     if (suppressClick.current) return
@@ -244,20 +336,9 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
           </radialGradient>
         </defs>
 
-        <TerrainLayer R={R} ox={ox} oy={oy} />
+        <image href={terrainImage} x={0} y={0} width={vw} height={vh} />
 
-        {territory.map((tile) => {
-          const p = point(tile.c, tile.r)
-          return (
-            <polygon
-              key={'t-' + tile.key}
-              points={hexPolygonPoints(p, R)}
-              fill={factionColor(game, tile.owner)}
-              fillOpacity={0.1}
-              stroke="none"
-            />
-          )
-        })}
+        <image href={territoryImage} x={0} y={0} width={vw} height={vh} />
 
         <rect
           x={0}
@@ -293,26 +374,6 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
               strokeDasharray="5 5"
             />
           ))}
-        </g>
-
-        <g className="map-regions" pointerEvents="none">
-          {REGIONS.map((region) => {
-            const p = point(region.center.c, region.center.r)
-            return (
-              <text
-                key={region.key}
-                x={p.x}
-                y={p.y + R * 0.4}
-                textAnchor="middle"
-                fontSize={Math.max(16, R * 1.4)}
-                fill={region.color}
-                opacity={0.1}
-                letterSpacing={6}
-              >
-                {region.name}
-              </text>
-            )
-          })}
         </g>
 
         <g className="map-sites">
@@ -377,8 +438,56 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
           })}
         </g>
 
-        <g className="map-fog" pointerEvents="none">
-          {fogCells}
+        <image href={fogImage} x={0} y={0} width={vw} height={vh} className="map-fog" pointerEvents="none" />
+
+        <g className="map-regions" pointerEvents="none">
+          {REGIONS.map((region) => {
+            const p = point(region.center.c, region.center.r)
+            return (
+              <text
+                key={region.key}
+                x={p.x}
+                y={p.y + R * 0.4}
+                textAnchor="middle"
+                fontSize={Math.max(13, R * 1.15)}
+                fill={region.color}
+                opacity={0.2}
+                letterSpacing={4}
+              >
+                {region.name}
+              </text>
+            )
+          })}
+        </g>
+
+        <g className="map-supply" pointerEvents="none">
+          {legions
+            .filter((legion) => legion.factionId === game.playerId)
+            .map((legion) => {
+              const supply = legionSupplyView(game, legion)
+              if (supply.path.length < 2) return null
+              const supplyPoints = supply.path.map((hex) => point(hex.c, hex.r))
+              const color = supply.status === 'cut' || supply.status === 'starving' ? '#c9705a' : '#6fd3a8'
+              return (
+                <g key={'supply-' + legion.id}>
+                  <polyline
+                    points={supplyPoints.map((p) => p.x + ',' + p.y).join(' ')}
+                    fill="none"
+                    stroke={color}
+                    strokeOpacity={0.45}
+                    strokeWidth={1.2}
+                    strokeDasharray={supply.status === 'cut' ? '3 3' : '7 5'}
+                  />
+                  <circle
+                    cx={supplyPoints[supplyPoints.length - 1].x}
+                    cy={supplyPoints[supplyPoints.length - 1].y}
+                    r={Math.max(2.5, R * 0.18)}
+                    fill={color}
+                    opacity={0.8}
+                  />
+                </g>
+              )
+            })}
         </g>
 
         <g className="map-legions">
@@ -436,8 +545,7 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
             const color = known ? factionColor(game, city.owner) : '#4b554d'
             const selected = city.id === selectedCityId
             const ownCity = city.owner === game.playerId
-            const labelWidth = Math.max(30, city.name.length * 13 + 14)
-            const labelY = p.y + markerR + labelH * 0.55
+            const label = labelByCity.get(city.id)
             return (
               <g
                 key={city.id}
@@ -478,23 +586,23 @@ export function HexMap({ game, selectedCityId, onSelectCity, onSelectDungeon }: 
                   fill={color}
                   opacity={known ? 0.9 : 0.4}
                 />
-                {showLabels && known ? (
+                {showLabels && known && label ? (
                   <>
                     <rect
-                      x={p.x - labelWidth / 2}
-                      y={labelY - labelH * 0.75}
-                      width={labelWidth}
-                      height={labelH}
+                      x={label.rect.x}
+                      y={label.rect.y}
+                      width={label.rect.w}
+                      height={label.rect.h}
                       rx={2}
-                      fill="rgba(4,8,6,.82)"
+                      fill="rgba(4,8,6,.86)"
                       stroke="rgba(255,255,255,.07)"
                       strokeWidth={1}
                     />
                     <text
-                      x={p.x}
-                      y={labelY}
+                      x={label.rect.x + label.rect.w / 2}
+                      y={label.rect.y + label.rect.h * 0.72}
                       textAnchor="middle"
-                      fontSize={Math.max(8.5, Math.min(12, labelH * 0.78))}
+                      fontSize={labelFont}
                       fill="#e7e1d1"
                     >
                       {city.name}

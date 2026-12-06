@@ -7,13 +7,15 @@
  * v0.3：材料需求从「按阶数量」升级为「阶 + 类 + 数量」，
  * 让灵草 / 矿石 / 兽材 / 灵玉 / 遗物五类材料各有用途。
  */
-import type { EquipSlot, ItemEffect, ItemKind, ItemQuality, MaterialRequirement } from '../types'
+import type { EquipSlot, ItemEffect, ItemKind, ItemQuality, MaterialRequirement, TechniqueId } from '../types'
 import { describeRequirement } from './materials'
 
 export const SLOT_NAMES: Record<EquipSlot, string> = {
   weapon: '武器',
   armor: '护甲',
   accessory: '饰品',
+  talisman: '符箓',
+  artifact: '法宝',
 }
 
 export const ITEM_KIND_NAMES: Record<ItemKind, string> = {
@@ -21,6 +23,9 @@ export const ITEM_KIND_NAMES: Record<ItemKind, string> = {
   weapon: '武器',
   armor: '护甲',
   accessory: '饰品',
+  talisman: '符箓',
+  artifact: '法宝',
+  manual: '功法书',
 }
 
 export const QUALITY_NAMES: Record<ItemQuality, string> = {
@@ -46,13 +51,15 @@ export interface RecipeDef {
   kind: ItemKind
   /** 配方阶：决定所需作坊等级（1–3） */
   tier: 1 | 2 | 3
-  /** 所需建筑：丹房 / 器坊 */
-  building: 'alchemy' | 'forge'
+  /** 所需建筑：丹房 / 器坊 / 符堂 / 藏经阁 */
+  building: 'alchemy' | 'forge' | 'talisman' | 'library'
   stone: number
   /** 材料消耗：阶 + 可选类别 + 份数 */
   materials: MaterialRequirement[]
   /** 基础效果，成品按品质倍率缩放 */
   effect: ItemEffect
+  /** 功法书专属：学习后获得的功法 */
+  technique?: TechniqueId
   desc: string
 }
 
@@ -348,6 +355,235 @@ export const RECIPES: RecipeDef[] = [
     ],
     effect: { breakBonus: 8, powerPct: 0.1 },
     desc: '突破 +8%，战力 +10%；幽冥教与剑宗都曾为它开战。',
+  },
+
+  // ---------------- 符箓（v0.6） ----------------
+  {
+    key: 'shenxing_talisman',
+    name: '神行符',
+    kind: 'talisman',
+    tier: 1,
+    building: 'talisman',
+    stone: 260,
+    materials: [
+      { tier: 1, kind: 'herb', count: 1 },
+      { tier: 1, kind: 'beast', count: 1 },
+    ],
+    effect: { powerPct: 0.06 },
+    desc: '符纸绘朱砂，贴上双腿如风。战力 +6%。',
+  },
+  {
+    key: 'hushen_talisman',
+    name: '护身符',
+    kind: 'talisman',
+    tier: 1,
+    building: 'talisman',
+    stone: 420,
+    materials: [
+      { tier: 1, kind: 'beast', count: 1 },
+      { tier: 1, kind: 'relic', count: 1 },
+    ],
+    effect: { powerPct: 0.04, lifespan: 10 },
+    desc: '以兽血画就的护身符，战力 +4%，寿元 +10 年。',
+  },
+  {
+    key: 'jingxin_talisman',
+    name: '静心符',
+    kind: 'talisman',
+    tier: 2,
+    building: 'talisman',
+    stone: 900,
+    materials: [
+      { tier: 2, kind: 'herb', count: 1 },
+      { tier: 2, kind: 'relic', count: 1 },
+    ],
+    effect: { cultPct: 0.09 },
+    desc: '贴于洞府四壁，杂念自消。修炼速度 +9%。',
+  },
+  {
+    key: 'pobi_talisman',
+    name: '破壁符',
+    kind: 'talisman',
+    tier: 3,
+    building: 'talisman',
+    stone: 3200,
+    materials: [
+      { tier: 3, kind: 'relic', count: 1 },
+      { tier: 3, kind: 'jade', count: 1 },
+    ],
+    effect: { powerPct: 0.1, breakBonus: 3, cultPct: 0.04 },
+    desc: '以遗物残纹为引，战力 +10%，突破 +3%，修炼 +4%。',
+  },
+
+  // ---------------- 法宝（v0.6） ----------------
+  {
+    key: 'liuguang_zhu',
+    name: '流光珠',
+    kind: 'artifact',
+    tier: 2,
+    building: 'forge',
+    stone: 2600,
+    materials: [
+      { tier: 2, kind: 'ore', count: 2 },
+      { tier: 3, kind: 'jade', count: 1 },
+    ],
+    effect: { powerPct: 0.14, cultPct: 0.04 },
+    desc: '珠内封着一线天光，战力 +14%，修炼 +4%。',
+  },
+  {
+    key: 'zhenhun_fan',
+    name: '镇魂幡',
+    kind: 'artifact',
+    tier: 3,
+    building: 'forge',
+    stone: 6200,
+    materials: [
+      { tier: 4, kind: 'beast', count: 1 },
+      { tier: 4, kind: 'relic', count: 1 },
+    ],
+    effect: { powerPct: 0.22, breakBonus: 4 },
+    desc: '幡动魂安，战力 +22%，突破 +4%；幽冥教视为禁物。',
+  },
+  {
+    key: 'jiuxiao_ling',
+    name: '九霄铃',
+    kind: 'artifact',
+    tier: 3,
+    building: 'forge',
+    stone: 7000,
+    materials: [
+      { tier: 4, kind: 'jade', count: 2 },
+      { tier: 4, kind: 'ore', count: 1 },
+    ],
+    effect: { cultPct: 0.15, breakBonus: 6 },
+    desc: '铃声响彻九霄，修炼 +15%，突破 +6%。',
+  },
+  {
+    key: 'taixu_jing',
+    name: '太虚镜',
+    kind: 'artifact',
+    tier: 3,
+    building: 'forge',
+    stone: 9800,
+    materials: [
+      { tier: 5, kind: 'relic', count: 1 },
+      { tier: 5, kind: 'ore', count: 1 },
+    ],
+    effect: { powerPct: 0.2, cultPct: 0.1, lifespan: 20 },
+    desc: '镜中映出另一条道途，战力 +20%，修炼 +10%，寿元 +20 年。',
+  },
+
+  // ---------------- 功法书（v0.6） ----------------
+  {
+    key: 'manual_qingfeng',
+    name: '清风剑诀 · 抄本',
+    kind: 'manual',
+    tier: 1,
+    building: 'library',
+    stone: 900,
+    materials: [{ tier: 1, kind: 'relic', count: 1 }],
+    effect: {},
+    technique: 'qingfeng_jue',
+    desc: '藏经阁抄本。交给弟子研习，可习得清风剑诀。',
+  },
+  {
+    key: 'manual_jingxin',
+    name: '静心诀 · 抄本',
+    kind: 'manual',
+    tier: 1,
+    building: 'library',
+    stone: 800,
+    materials: [{ tier: 1, kind: 'herb', count: 2 }],
+    effect: {},
+    technique: 'jingxin_jue',
+    desc: '丹堂入门功课的抄本。交给弟子研习，可习得静心诀。',
+  },
+  {
+    key: 'manual_tieta',
+    name: '铁塔功 · 抄本',
+    kind: 'manual',
+    tier: 1,
+    building: 'library',
+    stone: 1000,
+    materials: [
+      { tier: 1, kind: 'ore', count: 1 },
+      { tier: 1, kind: 'beast', count: 1 },
+    ],
+    effect: {},
+    technique: 'tieta_gong',
+    desc: '体修入门功法的抄本。交给弟子研习，可习得铁塔功。',
+  },
+  {
+    key: 'manual_yujian',
+    name: '御剑术 · 残卷',
+    kind: 'manual',
+    tier: 2,
+    building: 'library',
+    stone: 3000,
+    materials: [
+      { tier: 2, kind: 'relic', count: 1 },
+      { tier: 2, kind: 'ore', count: 1 },
+    ],
+    effect: {},
+    technique: 'yujian_shu',
+    desc: '剑堂内门残卷。交给弟子研习，可习得御剑术。',
+  },
+  {
+    key: 'manual_pozhang',
+    name: '破障心法 · 残卷',
+    kind: 'manual',
+    tier: 2,
+    building: 'library',
+    stone: 2800,
+    materials: [
+      { tier: 2, kind: 'jade', count: 1 },
+      { tier: 2, kind: 'relic', count: 1 },
+    ],
+    effect: {},
+    technique: 'pozhang_xinfa',
+    desc: '专讲破境失败的心法残卷。交给弟子研习，可习得破障心法。',
+  },
+  {
+    key: 'manual_liangdao',
+    name: '量道符 · 抄本',
+    kind: 'manual',
+    tier: 2,
+    building: 'library',
+    stone: 2600,
+    materials: [
+      { tier: 2, kind: 'herb', count: 1 },
+      { tier: 2, kind: 'beast', count: 1 },
+    ],
+    effect: {},
+    technique: 'liangdao_fu',
+    desc: '军中丈量粮道的法门。交给弟子研习，可习得量道符。',
+  },
+  {
+    key: 'manual_jiuxiao',
+    name: '九霄真经 · 残页',
+    kind: 'manual',
+    tier: 3,
+    building: 'library',
+    stone: 7000,
+    materials: [{ tier: 3, kind: 'relic', count: 2 }],
+    effect: {},
+    technique: 'jiuxiao_zhenjing',
+    desc: '太虚道宫流出的残页。交给弟子研习，可习得九霄真经。',
+  },
+  {
+    key: 'manual_tianmo',
+    name: '天魔解体大法 · 血书',
+    kind: 'manual',
+    tier: 3,
+    building: 'library',
+    stone: 6800,
+    materials: [
+      { tier: 3, kind: 'beast', count: 2 },
+      { tier: 3, kind: 'relic', count: 1 },
+    ],
+    effect: {},
+    technique: 'tianmo_jieti',
+    desc: '以血写就的禁术。交给弟子研习，可习得天魔解体大法。',
   },
 ]
 

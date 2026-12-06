@@ -65,9 +65,16 @@ export type OfficialRole = 'mayor' | 'general' | 'sheriff'
 export type AiPersona = 'pioneer' | 'conservative' | 'schemer'
 /** 宗门内部三派：剑堂 / 丹堂 / 律堂 */
 export type SectCliqueKey = 'sword' | 'alchemy' | 'law'
-/** 军团姿态：正常行军 / 主动截击 */
-export type LegionStance = 'march' | 'intercept'
+/** 军团姿态：正常行军 / 主动截击 / 截粮道 */
+export type LegionStance = 'march' | 'intercept' | 'raid'
 export type CoupChoice = 'yield' | 'suppress' | 'abdicate'
+
+/** 功法 ID，定义见 data/techniques.ts */
+export type TechniqueId = string
+/** 宗门政策 ID，定义见 data/policies.ts */
+export type SectPolicyKey = string
+/** 人物线 ID，定义见 data/storylines.ts */
+export type StorylineKey = string
 
 /** 势力对玩家的基础态度，用于界面标签与 AI 初始倾向 */
 export type FactionDisposition = 'friendly' | 'neutral' | 'hostile'
@@ -101,6 +108,9 @@ export interface MaterialRequirement {
 
 export type DifficultyKey = 'easy' | 'normal' | 'hard' | 'extreme'
 
+/** v0.6：挑战模式有回合上限；无尽模式不设回合上限 */
+export type GameModeType = 'challenge' | 'endless'
+
 export type SpecialConditionKey =
   | 'tianzai'
   | 'lingqi'
@@ -115,13 +125,15 @@ export type SpecialConditionKey =
 
 /** 写入存档的开局模式；派生修正统一由 selectors.modeModifiers 计算 */
 export interface GameMode {
+  /** 缺省视为挑战模式，兼容 v0.5 及更早的存档 / 调用 */
+  modeType?: GameModeType
   difficulty: DifficultyKey
   conditions: SpecialConditionKey[]
 }
 
-/** 装备部位。丹药不占部位，用 kind='pill' 区分 */
-export type EquipSlot = 'weapon' | 'armor' | 'accessory'
-export type ItemKind = 'pill' | EquipSlot
+/** 装备部位。丹药不占部位，用 kind='pill' 区分；符箓与法宝各有独立槽位 */
+export type EquipSlot = 'weapon' | 'armor' | 'accessory' | 'talisman' | 'artifact'
+export type ItemKind = 'pill' | 'manual' | EquipSlot
 /** 0 下品 / 1 中品 / 2 上品 / 3 极品 */
 export type ItemQuality = 0 | 1 | 2 | 3
 
@@ -224,6 +236,18 @@ export interface SectCoup {
   demand: string
 }
 
+/** v0.6：权斗人物线。一次只推进一条，玩家在宗门面板做出选择。 */
+export interface SectStoryline {
+  key: StorylineKey
+  /** 卷入其中的本宗人物 */
+  characterId: CharId
+  /** 当前阶段，0 起 */
+  stage: number
+  startedTurn: number
+  /** 已做出过的选择，供档案追溯 */
+  choices: string[]
+}
+
 /** 势力内部权斗状态 */
 export interface SectPolitics {
   /** 掌门权威 0–100 */
@@ -238,6 +262,14 @@ export interface SectPolitics {
   purges: number
   appeasements: number
   lastCoupTurn: number
+  /** v0.6：当前国策；null 表示无 */
+  policy: SectPolicyKey | null
+  /** 国策到期回合（state.turn > 该值即失效） */
+  policyUntilTurn: number
+  /** v0.6：当前人物线 */
+  storyline: SectStoryline | null
+  /** 已完成的人物线 ID */
+  completedStorylines: string[]
 }
 
 /** AI 对某座城的最后一次观测；用于实现 AI 的信息不对称 */
@@ -403,6 +435,8 @@ export interface Character {
   traits: TraitKey[]
   /** 所属宗门派系（v0.5）；散修 / 候选也可能有倾向 */
   clique: SectCliqueKey | null
+  /** v0.6：已习功法（受境界限制的槽位，见 data/techniques.ts） */
+  techniques: TechniqueId[]
   /** 受伤恢复的回合（不含），turn < injuredUntilTurn 时战力减半 */
   injuredUntilTurn: number
   /** 装备，每部位至多一件，值为 ItemId */
@@ -437,6 +471,8 @@ export interface Legion {
   stance?: LegionStance
   /** 主动截击锁定的敌军军团 */
   interceptTargetId?: string | null
+  /** v0.6：军团补给 0–100；缺省按满补给处理 */
+  supply?: number
 }
 
 export type SiteKind = 'vein' | 'herb' | 'beast' | 'jade' | 'relic'
@@ -505,6 +541,16 @@ export interface GameStats {
   sacrificeBacklashes: number
   /** 飞升仪式完成次数 */
   ascensions: number
+  /** v0.6：主动截粮次数 */
+  supplyRaids: number
+  /** v0.6：因断粮造成的损兵总数 */
+  supplyLosses: number
+  /** v0.6：习成功法次数 */
+  techniquesLearned: number
+  /** v0.6：颁布国策次数 */
+  policiesEnacted: number
+  /** v0.6：完成人物线次数 */
+  storylinesResolved: number
 }
 
 export interface GameState {
@@ -570,6 +616,7 @@ export type Command =
   | { kind: 'sendReinforcement'; fromCityId: CityId; toCityId: CityId; charIds: CharId[]; militia: number }
   | { kind: 'setLegionStance'; legionId: LegionId; stance: LegionStance }
   | { kind: 'redirectLegion'; legionId: LegionId; toCityId: CityId }
+  | { kind: 'raidSupply'; legionId: LegionId; targetLegionId: LegionId }
   | { kind: 'scout'; fromCityId: CityId; targetCityId: CityId }
   | { kind: 'assassinate'; fromCityId: CityId; assassinId: CharId; targetCharId: CharId }
   | { kind: 'duel'; fromCityId: CityId; championId: CharId; targetCharId: CharId }
@@ -579,6 +626,8 @@ export type Command =
   | { kind: 'sectPurge'; clique: SectCliqueKey }
   | { kind: 'sectPromote'; clique: SectCliqueKey }
   | { kind: 'resolveCoup'; choice: CoupChoice }
+  | { kind: 'setSectPolicy'; policy: SectPolicyKey }
+  | { kind: 'resolveStoryline'; choice: string }
   | { kind: 'breakthrough'; charId: CharId }
   | { kind: 'breakthroughAll' }
   | { kind: 'setAutoBreakthrough'; enabled: boolean }
@@ -587,6 +636,9 @@ export type Command =
   | { kind: 'equip'; charId: CharId; itemId: ItemId }
   | { kind: 'unequip'; charId: CharId; slot: EquipSlot }
   | { kind: 'usePill'; charId: CharId; itemId: ItemId }
+  | { kind: 'learnTechnique'; charId: CharId; itemId: ItemId }
+  | { kind: 'forgetTechnique'; charId: CharId; techniqueKey: TechniqueId }
+  | { kind: 'buyTreasure'; cityId: CityId; treasureKind: 'talisman' | 'artifact' | 'manual' }
   | { kind: 'buyMaterial'; materialId: MaterialId; amount: number }
   | { kind: 'sellMaterial'; materialId: MaterialId; amount: number }
   | { kind: 'proposeAlliance'; factionId: FactionId }

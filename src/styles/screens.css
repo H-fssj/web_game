@@ -1870,3 +1870,149 @@ h3.sub small {
   border-right: 1px solid rgba(255, 255, 255, 0.05);
   padding-right: 16px;
 }
+
+/* ---------------- v0.6 补给 / 功法 / 国策 / 人物线 ---------------- */
+.supply-banner {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.025);
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+.supply-banner b {
+  color: var(--jade);
+  white-space: nowrap;
+}
+.supply-banner.cut,
+.supply-banner.starving {
+  border-color: rgba(181, 68, 46, 0.45);
+  background: rgba(181, 68, 46, 0.08);
+}
+.supply-banner.cut b,
+.supply-banner.starving b {
+  color: var(--danger);
+}
+.supply-banner.strained b {
+  color: var(--gold);
+}
+
+.technique-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.linkbtn {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  cursor: pointer;
+  padding: 0 2px;
+  text-decoration: underline dotted;
+}
+.linkbtn:hover {
+  color: var(--danger);
+}
+.technique-hint {
+  margin-top: 8px;
+  font-size: 10px;
+  line-height: 1.8;
+  color: var(--muted);
+}
+
+.storyline-banner {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(138, 111, 176, 0.45);
+  background: linear-gradient(135deg, rgba(138, 111, 176, 0.12), rgba(201, 169, 97, 0.04));
+}
+.storyline-banner .tt {
+  font-family: var(--font-title);
+  font-size: 15px;
+  letter-spacing: 2px;
+  color: #c9b6e8;
+}
+.storyline-banner .dd {
+  margin: 8px 0 10px;
+  font-size: 11px;
+  line-height: 1.9;
+  color: var(--text);
+}
+.storyline-warning {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-left: 2px solid #8a6fb0;
+  background: rgba(138, 111, 176, 0.08);
+  font-size: 11px;
+  line-height: 1.8;
+  color: #c9b6e8;
+}
+
+.policy-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.policy-card {
+  padding: 9px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.02);
+}
+.policy-card.on {
+  border-color: rgba(201, 169, 97, 0.5);
+  background: rgba(201, 169, 97, 0.07);
+}
+.policy-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.policy-head .glyph {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid currentColor;
+  font-size: 10px;
+}
+.policy-effect {
+  margin-top: 4px;
+  font-size: 10px;
+  color: var(--gold);
+}
+.policy-desc {
+  margin-top: 3px;
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.policy-cost {
+  margin: 5px 0 6px;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.warehouse-treasure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px dashed rgba(201, 169, 97, 0.3);
+  background: rgba(201, 169, 97, 0.04);
+}
+.warehouse-treasure .label {
+  font-size: 11px;
+  color: var(--gold);
+}
+.warehouse-treasure .hint {
+  font-size: 10px;
+  color: var(--muted);
+}

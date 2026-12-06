@@ -36,7 +36,7 @@ export function BottomBar() {
         {recent.length === 0 ? <div className="muted">青岚大陆一片寂静。</div> : null}
       </div>
       <div className="turninfo">
-        回合 <b>{game.turn}</b> / {game.maxTurns}
+        回合 <b>{game.turn}</b> / {game.maxTurns > 0 ? game.maxTurns : '不限'}
         <br />
         下一回合：天元{game.turn + 1}年
       </div>

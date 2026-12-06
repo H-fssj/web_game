@@ -1,6 +1,15 @@
 /** 炼丹、炼器、装备、丹药服用、坊市收购材料 */
-import type { Character, City, EquipSlot, FactionId, GameState, Item, ItemQuality, MaterialId } from '../types'
-import { QUALITY_WEIGHTS, qualityName, recipeOf } from '../data/items'
+import type {
+  Character,
+  City,
+  EquipSlot,
+  FactionId,
+  GameState,
+  Item,
+  ItemQuality,
+  MaterialId,
+} from '../types'
+import { QUALITY_WEIGHTS, RECIPES, qualityName, recipeOf } from '../data/items'
 import {
   consumeRequirements,
   countRequirement,
@@ -20,7 +29,7 @@ import {
   modeModifiers,
 } from '../selectors'
 import { makeId } from '../state'
-import { pickWeighted } from '../rng'
+import { pickOne, pickWeighted } from '../rng'
 import { fmtInt } from '../format'
 import { addLog } from './log'
 import { addHistory } from './characters'
@@ -91,6 +100,7 @@ export function equipItem(
   const recipe = recipeOf(item.recipeKey)
   if (!recipe) return '图谱失传，无法装备'
   if (recipe.kind === 'pill') return '丹药不可装备'
+  if (recipe.kind === 'manual') return '功法书需在修士档案中研习'
   const slot = recipe.kind as EquipSlot
   const current = character.equipment[slot]
   if (current) {
@@ -226,4 +236,47 @@ export function materialPriceAt(state: GameState, materialId: MaterialId): { buy
 
 export function qualityLabel(quality: ItemQuality): string {
   return qualityName(quality)
+}
+
+/** 坊市秘宝：花灵石直接购得符箓 / 法宝 / 功法书，是炼制之外的稳定产出途径 */
+export function buyTreasure(
+  state: GameState,
+  factionId: FactionId,
+  cityId: string,
+  kind: 'talisman' | 'artifact' | 'manual',
+): string | null {
+  const city = state.cities[cityId]
+  if (!city) return '城池不存在'
+  if (city.owner !== factionId) return '不是你的城池'
+  const market = marketLevel(state, factionId)
+  if (market < 2) return '需要至少一座 Lv.2 集市'
+  const faction = state.factions[factionId]
+  if (!faction) return '势力不存在'
+  const cap = Math.min(3, market)
+  const pool = RECIPES.filter((recipe) => recipe.kind === kind && recipe.tier <= cap)
+  if (pool.length === 0) return '坊市暂无此类秘宝'
+  const basePrice = kind === 'artifact' ? 3200 : kind === 'manual' ? 2200 : 1400
+  const recipe = pickOne(state, pool)
+  const cost = Math.round((basePrice + recipe.tier * 800) * modeModifiers(state).priceMultiplier)
+  if (faction.resources.stone < cost) return '灵石不足（需 ' + fmtInt(cost) + '）'
+  faction.resources.stone -= cost
+  const level = Math.min(3, market)
+  const weights = QUALITY_WEIGHTS[level] ?? QUALITY_WEIGHTS[2]
+  const quality = pickWeighted(
+    state,
+    weights.map((weight, index) => ({ item: index as ItemQuality, weight })),
+  )
+  const item: Item = {
+    id: makeId(state, 'item'),
+    factionId,
+    recipeKey: recipe.key,
+    quality,
+    craftedTurn: state.turn,
+  }
+  state.items[item.id] = item
+  faction.inventory.push(item.id)
+  const message =
+    city.name + ' 坊市秘宝阁：以 ' + fmtInt(cost) + ' 灵石购得「' + itemDisplayName(item) + '」'
+  addLog(state, message + '。', 'good')
+  return message
 }
